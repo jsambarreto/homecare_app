@@ -3,11 +3,13 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:homecare_app/core/database/app_database.dart';
+import 'package:homecare_app/features/perfil/presentation/providers/perfil_provider.dart';
 
 class ReciboPdfService {
   static Future<void> emitirRecibo({
     required Pagamento pagamento,
     required Paciente paciente,
+    DadosProfissional? profissional,
   }) async {
     final pdf = pw.Document();
     final df = DateFormat('dd/MM/yyyy');
@@ -21,6 +23,27 @@ class ReciboPdfService {
         build: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
+            if (profissional != null) ...[
+              pw.Text(
+                profissional.nomeCompleto.toUpperCase(),
+                style: pw.TextStyle(
+                  fontSize: 13,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              pw.Text(
+                [
+                  profissional.especialidade,
+                  if (profissional.registroFormatado != null)
+                    profissional.registroFormatado!,
+                ].join('  •  '),
+                style: const pw.TextStyle(
+                  fontSize: 10,
+                  color: PdfColors.grey700,
+                ),
+              ),
+              pw.Divider(height: 20),
+            ],
             pw.Center(
               child: pw.Text(
                 'RECIBO DE PRESTAÇÃO DE SERVIÇOS DE SAÚDE',
@@ -85,7 +108,17 @@ class ReciboPdfService {
                     ),
                   ),
                   pw.SizedBox(height: 6),
-                  pw.Text('Assinatura do Profissional'),
+                  pw.Text(
+                    profissional?.nomeCompleto ?? 'Assinatura do Profissional',
+                  ),
+                  if (profissional?.registroFormatado != null)
+                    pw.Text(
+                      profissional!.registroFormatado!,
+                      style: const pw.TextStyle(
+                        fontSize: 9,
+                        color: PdfColors.grey700,
+                      ),
+                    ),
                 ],
               ),
             ),

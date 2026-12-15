@@ -114,7 +114,14 @@ class PacientesPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Pacientes'),
-        actions: const [SyncIconButton()],
+        actions: [
+          const SyncIconButton(),
+          IconButton(
+            tooltip: 'Perfil do Profissional',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () => context.push('/perfil'),
+          ),
+        ],
       ),
 
       body: pacientesAsync.when(

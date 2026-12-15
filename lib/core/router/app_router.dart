@@ -10,6 +10,7 @@ import 'package:homecare_app/features/financeiro/presentation/pages/financeiro_p
 import 'package:homecare_app/features/rotas/presentation/pages/rotas_page.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:homecare_app/features/auth/presentation/pages/login_page.dart';
+import 'package:homecare_app/features/perfil/presentation/pages/perfil_page.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/pacientes',
@@ -22,6 +23,7 @@ final appRouter = GoRouter(
     return null;
   },
   routes: [
+    GoRoute(path: '/perfil', builder: (context, state) => const PerfilPage()),
     GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) {
