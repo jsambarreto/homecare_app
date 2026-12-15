@@ -1,0 +1,376 @@
+import 'dart:convert';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:homecare_app/core/database/app_database.dart';
+import 'package:homecare_app/core/database/database_provider.dart';
+import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
+
+final syncEmAndamentoProvider = StateProvider<bool>((ref) => false);
+
+final syncEngineProvider = Provider<SyncEngine>((ref) {
+  return SyncEngine(
+    db: ref.watch(appDatabaseProvider),
+    supabase: ref.watch(supabaseClientProvider),
+  );
+});
+
+class SyncEngine {
+  final AppDatabase db;
+  final SupabaseClient supabase;
+
+  SyncEngine({required this.db, required this.supabase});
+
+  Future<bool> _temInternet() async {
+    final result = await Connectivity().checkConnectivity();
+    return !result.contains(ConnectivityResult.none);
+  }
+
+  /// Sincroniza todas as tabelas respeitando a ordem das chaves estrangeiras
+  Future<void> sincronizarTudo() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) throw Exception('Usuário não autenticado.');
+    if (!await _temInternet()) throw Exception('Sem conexão com a internet.');
+
+    final profId = user.id;
+
+    // 1. Pacientes primeiro (base para todas as outras tabelas)
+    await _syncPacientes(profId);
+
+    // 2. Agendamentos (referenciado por evoluções e pagamentos)
+    await _syncAgendamentos(profId);
+
+    // 3. Módulo clínico e financeiro
+    await _syncAnamneses(profId);
+    await _syncEvolucoes(profId);
+    await _syncPagamentos(profId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. PACIENTES
+  // ---------------------------------------------------------------------------
+  Future<void> _syncPacientes(String profId) async {
+    final pendentes = await (db.select(
+      db.pacientes,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+
+    for (final p in pendentes) {
+      await supabase.from('pacientes').upsert({
+        'id': p.id,
+        'profissional_id': profId,
+        'nome_completo': p.nomeCompleto,
+        'cpf': p.cpf,
+        'data_nascimento': p.dataNascimento?.toIso8601String().split('T').first,
+        'telefone': p.telefone,
+        'responsavel_nome': p.responsavelNome,
+        'responsavel_telefone': p.responsavelTelefone,
+        'endereco_completo': p.enderecoCompleto,
+        'latitude': p.latitude,
+        'longitude': p.longitude,
+        'tipo_atendimento': p.tipoAtendimento,
+        'convenio_nome': p.convenioNome,
+        'valor_padrao_sessao': p.valorPadraoSessao,
+        'status': p.status,
+        'updated_at': p.updatedAt.toIso8601String(),
+        'deleted_at': p.deletedAt?.toIso8601String(),
+      });
+
+      await (db.update(db.pacientes)..where((t) => t.id.equals(p.id))).write(
+        const PacientesCompanion(syncStatus: Value('synced')),
+      );
+    }
+
+    final remotos = await supabase
+        .from('pacientes')
+        .select()
+        .eq('profissional_id', profId);
+
+    for (final r in remotos) {
+      await db
+          .into(db.pacientes)
+          .insertOnConflictUpdate(
+            PacientesCompanion(
+              id: Value(r['id'] as String),
+              profissionalId: Value(r['profissional_id'] as String),
+              nomeCompleto: Value(r['nome_completo'] as String),
+              cpf: Value(r['cpf'] as String?),
+              dataNascimento: Value(_parseDate(r['data_nascimento'])),
+              telefone: Value(r['telefone'] as String?),
+              responsavelNome: Value(r['responsavel_nome'] as String?),
+              responsavelTelefone: Value(r['responsavel_telefone'] as String?),
+              enderecoCompleto: Value(r['endereco_completo'] as String),
+              latitude: Value((r['latitude'] as num?)?.toDouble()),
+              longitude: Value((r['longitude'] as num?)?.toDouble()),
+              tipoAtendimento: Value(
+                r['tipo_atendimento'] as String? ?? 'particular',
+              ),
+              convenioNome: Value(r['convenio_nome'] as String?),
+              valorPadraoSessao: Value(
+                (r['valor_padrao_sessao'] as num?)?.toDouble() ?? 0.0,
+              ),
+              status: Value(r['status'] as String? ?? 'ativo'),
+              updatedAt: Value(DateTime.parse(r['updated_at'] as String)),
+              deletedAt: Value(_parseDate(r['deleted_at'])),
+              syncStatus: const Value('synced'),
+            ),
+          );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. AGENDAMENTOS
+  // ---------------------------------------------------------------------------
+  Future<void> _syncAgendamentos(String profId) async {
+    final pendentes = await (db.select(
+      db.agendamentos,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+
+    for (final a in pendentes) {
+      await supabase.from('agendamentos').upsert({
+        'id': a.id,
+        'profissional_id': profId,
+        'paciente_id': a.pacienteId,
+        'pacote_id': a.pacoteId,
+        'data_hora_inicio': a.dataHoraInicio.toIso8601String(),
+        'data_hora_fim': a.dataHoraFim.toIso8601String(),
+        'status': a.status,
+        'recorrencia_regra': a.recorrenciaRegra,
+        'ordem_rota': a.ordemRota,
+        'observacoes_agenda': a.observacoesAgenda,
+        'updated_at': a.updatedAt.toIso8601String(),
+        'deleted_at': a.deletedAt?.toIso8601String(),
+      });
+
+      await (db.update(db.agendamentos)..where((t) => t.id.equals(a.id))).write(
+        const AgendamentosCompanion(syncStatus: Value('synced')),
+      );
+    }
+
+    final remotos = await supabase
+        .from('agendamentos')
+        .select()
+        .eq('profissional_id', profId);
+
+    for (final r in remotos) {
+      await db
+          .into(db.agendamentos)
+          .insertOnConflictUpdate(
+            AgendamentosCompanion(
+              id: Value(r['id'] as String),
+              profissionalId: Value(r['profissional_id'] as String),
+              pacienteId: Value(r['paciente_id'] as String),
+              pacoteId: Value(r['pacote_id'] as String?),
+              dataHoraInicio: Value(
+                DateTime.parse(r['data_hora_inicio'] as String),
+              ),
+              dataHoraFim: Value(DateTime.parse(r['data_hora_fim'] as String)),
+              status: Value(r['status'] as String? ?? 'agendado'),
+              recorrenciaRegra: Value(r['recorrencia_regra'] as String?),
+              ordemRota: Value(r['ordem_rota'] as int?),
+              observacoesAgenda: Value(r['observacoes_agenda'] as String?),
+              updatedAt: Value(DateTime.parse(r['updated_at'] as String)),
+              deletedAt: Value(_parseDate(r['deleted_at'])),
+              syncStatus: const Value('synced'),
+            ),
+          );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. ANAMNESES
+  // ---------------------------------------------------------------------------
+  Future<void> _syncAnamneses(String profId) async {
+    final pendentes = await (db.select(
+      db.anamneses,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+
+    for (final a in pendentes) {
+      await supabase.from('anamneses').upsert({
+        'id': a.id,
+        'profissional_id': profId,
+        'paciente_id': a.pacienteId,
+        'queixa_principal': a.queixaPrincipal,
+        'diagnostico_clinico': a.diagnosticoClinico,
+        'comorbidades_alergias': a.comorbidadesAlergias,
+        'dados_especificos': _decodeJsonSafe(a.dadosEspecificosJson),
+        'data_avaliacao': a.dataAvaliacao.toIso8601String(),
+        'updated_at': a.updatedAt.toIso8601String(),
+        'deleted_at': a.deletedAt?.toIso8601String(),
+      });
+
+      await (db.update(db.anamneses)..where((t) => t.id.equals(a.id))).write(
+        const AnamnesesCompanion(syncStatus: Value('synced')),
+      );
+    }
+
+    final remotos = await supabase
+        .from('anamneses')
+        .select()
+        .eq('profissional_id', profId);
+
+    for (final r in remotos) {
+      await db
+          .into(db.anamneses)
+          .insertOnConflictUpdate(
+            AnamnesesCompanion(
+              id: Value(r['id'] as String),
+              profissionalId: Value(r['profissional_id'] as String),
+              pacienteId: Value(r['paciente_id'] as String),
+              queixaPrincipal: Value(r['queixa_principal'] as String),
+              diagnosticoClinico: Value(r['diagnostico_clinico'] as String?),
+              comorbidadesAlergias: Value(
+                r['comorbidades_alergias'] as String?,
+              ),
+              dadosEspecificosJson: Value(
+                jsonEncode(r['dados_especificos'] ?? {}),
+              ),
+              dataAvaliacao: Value(
+                DateTime.parse(r['data_avaliacao'] as String),
+              ),
+              updatedAt: Value(DateTime.parse(r['updated_at'] as String)),
+              deletedAt: Value(_parseDate(r['deleted_at'])),
+              syncStatus: const Value('synced'),
+            ),
+          );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. EVOLUÇÕES CLÍNICAS
+  // ---------------------------------------------------------------------------
+  Future<void> _syncEvolucoes(String profId) async {
+    final pendentes = await (db.select(
+      db.evolucoes,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+
+    for (final e in pendentes) {
+      await supabase.from('evolucoes').upsert({
+        'id': e.id,
+        'profissional_id': profId,
+        'paciente_id': e.pacienteId,
+        'agendamento_id': e.agendamentoId,
+        'evolucao_pai_id': e.evolucaoPaiId,
+        'data_atendimento': e.dataAtendimento.toIso8601String(),
+        'descricao_clinica': e.descricaoClinica,
+        'sinais_vitais': _decodeJsonSafe(e.sinaisVitaisJson),
+        'assinatura_paciente_url': e.assinaturaPacienteUrl,
+        'finalizado': e.finalizado,
+        'updated_at': e.updatedAt.toIso8601String(),
+        'deleted_at': e.deletedAt?.toIso8601String(),
+      });
+
+      await (db.update(db.evolucoes)..where((t) => t.id.equals(e.id))).write(
+        const EvolucoesCompanion(syncStatus: Value('synced')),
+      );
+    }
+
+    final remotos = await supabase
+        .from('evolucoes')
+        .select()
+        .eq('profissional_id', profId);
+
+    for (final r in remotos) {
+      await db
+          .into(db.evolucoes)
+          .insertOnConflictUpdate(
+            EvolucoesCompanion(
+              id: Value(r['id'] as String),
+              profissionalId: Value(r['profissional_id'] as String),
+              pacienteId: Value(r['paciente_id'] as String),
+              agendamentoId: Value(r['agendamento_id'] as String?),
+              evolucaoPaiId: Value(r['evolucao_pai_id'] as String?),
+              dataAtendimento: Value(
+                DateTime.parse(r['data_atendimento'] as String),
+              ),
+              descricaoClinica: Value(r['descricao_clinica'] as String),
+              sinaisVitaisJson: Value(jsonEncode(r['sinais_vitais'] ?? {})),
+              assinaturaPacienteUrl: Value(
+                r['assinatura_paciente_url'] as String?,
+              ),
+              finalizado: Value(r['finalizado'] as bool? ?? false),
+              updatedAt: Value(DateTime.parse(r['updated_at'] as String)),
+              deletedAt: Value(_parseDate(r['deleted_at'])),
+              syncStatus: const Value('synced'),
+            ),
+          );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. PAGAMENTOS
+  // ---------------------------------------------------------------------------
+  Future<void> _syncPagamentos(String profId) async {
+    final pendentes = await (db.select(
+      db.pagamentos,
+    )..where((t) => t.syncStatus.equals('pending'))).get();
+
+    for (final p in pendentes) {
+      await supabase.from('pagamentos').upsert({
+        'id': p.id,
+        'profissional_id': profId,
+        'paciente_id': p.pacienteId,
+        'agendamento_id': p.agendamentoId,
+        'pacote_id': p.pacoteId,
+        'valor': p.valor,
+        'data_vencimento': p.dataVencimento.toIso8601String().split('T').first,
+        'data_pagamento': p.dataPagamento?.toIso8601String().split('T').first,
+        'forma_pagamento': p.formaPagamento,
+        'status': p.status,
+        'recibo_gerado': p.reciboGerado,
+        'updated_at': p.updatedAt.toIso8601String(),
+        'deleted_at': p.deletedAt?.toIso8601String(),
+      });
+
+      await (db.update(db.pagamentos)..where((t) => t.id.equals(p.id))).write(
+        const PagamentosCompanion(syncStatus: Value('synced')),
+      );
+    }
+
+    final remotos = await supabase
+        .from('pagamentos')
+        .select()
+        .eq('profissional_id', profId);
+
+    for (final r in remotos) {
+      await db
+          .into(db.pagamentos)
+          .insertOnConflictUpdate(
+            PagamentosCompanion(
+              id: Value(r['id'] as String),
+              profissionalId: Value(r['profissional_id'] as String),
+              pacienteId: Value(r['paciente_id'] as String),
+              agendamentoId: Value(r['agendamento_id'] as String?),
+              pacoteId: Value(r['pacote_id'] as String?),
+              valor: Value((r['valor'] as num).toDouble()),
+              dataVencimento: Value(
+                DateTime.parse(r['data_vencimento'] as String),
+              ),
+              dataPagamento: Value(_parseDate(r['data_pagamento'])),
+              formaPagamento: Value(r['forma_pagamento'] as String?),
+              status: Value(r['status'] as String? ?? 'pendente'),
+              reciboGerado: Value(r['recibo_gerado'] as bool? ?? false),
+              updatedAt: Value(DateTime.parse(r['updated_at'] as String)),
+              deletedAt: Value(_parseDate(r['deleted_at'])),
+              syncStatus: const Value('synced'),
+            ),
+          );
+    }
+  }
+
+  // Helpers
+  DateTime? _parseDate(dynamic value) {
+    if (value == null) return null;
+    return DateTime.tryParse(value.toString());
+  }
+
+  Map<String, dynamic> _decodeJsonSafe(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : {};
+    } catch (_) {
+      return {};
+    }
+  }
+}

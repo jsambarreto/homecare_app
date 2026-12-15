@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/features/agenda/presentation/providers/agenda_provider.dart';
 import 'package:homecare_app/features/rotas/presentation/providers/rotas_provider.dart';
+import 'package:homecare_app/core/widgets/sync_icon_button.dart';
 
 class RotasPage extends ConsumerWidget {
   const RotasPage({super.key});
@@ -81,7 +82,10 @@ class RotasPage extends ConsumerWidget {
     ).format(DateTime.now());
 
     return Scaffold(
-      appBar: AppBar(title: Text('Rotas de Hoje ($hojeTexto)')),
+      appBar: AppBar(
+        title: Text('Rotas de Hoje ($hojeTexto)'),
+        actions: const [SyncIconButton()],
+      ),
       body: rotasAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) => Center(child: Text('Erro ao carregar rotas: $err')),

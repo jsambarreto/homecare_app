@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:homecare_app/features/agenda/presentation/providers/agenda_provider.dart';
 import 'package:homecare_app/features/pacientes/presentation/providers/pacientes_provider.dart';
+import 'package:homecare_app/core/widgets/sync_icon_button.dart';
 
 class AgendaPage extends ConsumerWidget {
   const AgendaPage({super.key});
@@ -218,6 +219,7 @@ class AgendaPage extends ConsumerWidget {
             },
             child: const Text('Hoje'),
           ),
+          const SyncIconButton(),
         ],
       ),
       body: Column(

@@ -49,3 +49,4 @@ app.*.map.json
 # Variáveis de ambiente e chaves
 .env
 .env.*
+.env.json

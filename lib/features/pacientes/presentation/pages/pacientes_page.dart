@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/pacientes_provider.dart';
 
 import 'package:go_router/go_router.dart';
+import 'package:homecare_app/core/widgets/sync_icon_button.dart';
 
 class PacientesPage extends ConsumerWidget {
   const PacientesPage({super.key});
@@ -111,7 +112,11 @@ class PacientesPage extends ConsumerWidget {
     final pacientesAsync = ref.watch(pacientesAtivosProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Pacientes')),
+      appBar: AppBar(
+        title: const Text('Pacientes'),
+        actions: const [SyncIconButton()],
+      ),
+
       body: pacientesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) =>

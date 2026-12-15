@@ -8,10 +8,21 @@ import '../../features/pacientes/presentation/pages/paciente_detalhe_page.dart';
 import 'package:homecare_app/features/agenda/presentation/pages/agenda_page.dart';
 import 'package:homecare_app/features/financeiro/presentation/pages/financeiro_page.dart';
 import 'package:homecare_app/features/rotas/presentation/pages/rotas_page.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:homecare_app/features/auth/presentation/pages/login_page.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/pacientes',
+  redirect: (context, state) {
+    final logado = Supabase.instance.client.auth.currentUser != null;
+    final naTelaLogin = state.matchedLocation == '/login';
+
+    if (!logado && !naTelaLogin) return '/login';
+    if (logado && naTelaLogin) return '/pacientes';
+    return null;
+  },
   routes: [
+    GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) {
         return ResponsiveShell(navigationShell: navigationShell);

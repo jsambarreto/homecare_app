@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:homecare_app/features/financeiro/presentation/providers/financeiro_provider.dart';
 import 'package:homecare_app/features/pacientes/presentation/providers/pacientes_provider.dart';
 import 'package:homecare_app/features/relatorios/data/recibo_pdf_service.dart';
+import 'package:homecare_app/core/widgets/sync_icon_button.dart';
 
 class FinanceiroPage extends ConsumerWidget {
   const FinanceiroPage({super.key});
@@ -218,7 +219,10 @@ class FinanceiroPage extends ConsumerWidget {
     final df = DateFormat('dd/MM/yyyy');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Financeiro')),
+      appBar: AppBar(
+        title: const Text('Financeiro'),
+        actions: const [SyncIconButton()],
+      ),
       body: pagamentosAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (err, _) => Center(child: Text('Erro: $err')),
