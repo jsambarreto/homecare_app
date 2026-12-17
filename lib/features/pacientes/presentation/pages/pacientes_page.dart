@@ -1,105 +1,188 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../providers/pacientes_provider.dart';
-
 import 'package:go_router/go_router.dart';
+import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/widgets/sync_icon_button.dart';
+import 'package:homecare_app/features/pacientes/presentation/providers/pacientes_provider.dart';
 
 class PacientesPage extends ConsumerWidget {
   const PacientesPage({super.key});
 
-  void _abrirFormularioCadastro(BuildContext context, WidgetRef ref) {
+  void _abrirFormPaciente(
+    BuildContext context,
+    WidgetRef ref, {
+    Paciente? pacienteParaEditar,
+  }) {
     final formKey = GlobalKey<FormState>();
-    final nomeCtrl = TextEditingController();
-    final telefoneCtrl = TextEditingController();
-    final enderecoCtrl = TextEditingController();
-    final valorCtrl = TextEditingController(text: '150.00');
+    final nomeCtrl = TextEditingController(
+      text: pacienteParaEditar?.nomeCompleto ?? '',
+    );
+    final cpfCtrl = TextEditingController(text: pacienteParaEditar?.cpf ?? '');
+    final telCtrl = TextEditingController(
+      text: pacienteParaEditar?.telefone ?? '',
+    );
+    final endCtrl = TextEditingController(
+      text: pacienteParaEditar?.enderecoCompleto ?? '',
+    );
+    final valorCtrl = TextEditingController(
+      text: pacienteParaEditar != null
+          ? pacienteParaEditar.valorPadraoSessao.toStringAsFixed(2)
+          : '',
+    );
+    String tipoAtendimento =
+        pacienteParaEditar?.tipoAtendimento ?? 'particular';
+    final convenioCtrl = TextEditingController(
+      text: pacienteParaEditar?.convenioNome ?? '',
+    );
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.viewInsetsOf(ctx).bottom + 20,
-        ),
-        child: Form(
-          key: formKey,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.viewInsetsOf(ctx).bottom + 20,
+          ),
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Novo Paciente',
-                  style: Theme.of(ctx).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: nomeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nome completo *',
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    pacienteParaEditar == null
+                        ? 'Novo Paciente'
+                        : 'Editar Paciente',
+                    style: Theme.of(ctx).textTheme.titleLarge,
                   ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Informe o nome' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: telefoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Telefone / WhatsApp',
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: nomeCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome completo *',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Informe o nome do paciente'
+                        : null,
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: enderecoCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Endereço completo *',
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: cpfCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'CPF do Paciente (para Recibo/IR)',
+                      hintText: '000.000.000-00',
+                    ),
                   ),
-                  maxLines: 2,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Informe o endereço'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: valorCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: telCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(labelText: 'Telefone'),
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Valor padrão da sessão (R\$)',
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: endCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Endereço completo *',
+                      hintText: 'Rua, número, bairro, cidade',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Informe o endereço'
+                        : null,
                   ),
-                ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  icon: const Icon(Icons.save),
-                  label: const Text('Salvar Paciente'),
-                  onPressed: () async {
-                    if (!formKey.currentState!.validate()) return;
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: tipoAtendimento,
+                    decoration: const InputDecoration(
+                      labelText: 'Tipo de atendimento',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'particular',
+                        child: Text('Particular'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'convenio',
+                        child: Text('Convênio'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => tipoAtendimento = v);
+                    },
+                  ),
+                  if (tipoAtendimento == 'convenio') ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: convenioCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome do Convênio',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: valorCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Valor padrão da sessão (R\$)',
+                      hintText: 'Ex: 150.00',
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    icon: const Icon(Icons.save),
+                    label: Text(
+                      pacienteParaEditar == null
+                          ? 'Salvar Paciente'
+                          : 'Atualizar Paciente',
+                    ),
+                    onPressed: () async {
+                      if (!formKey.currentState!.validate()) return;
 
-                    final valor =
-                        double.tryParse(valorCtrl.text.replaceAll(',', '.')) ??
-                        0.0;
+                      final valor =
+                          double.tryParse(
+                            valorCtrl.text.replaceAll(',', '.'),
+                          ) ??
+                          0.0;
 
-                    await ref
-                        .read(pacientesControllerProvider)
-                        .adicionarPaciente(
+                      final controller = ref.read(pacientesControllerProvider);
+                      if (pacienteParaEditar == null) {
+                        await controller.criarPaciente(
                           nomeCompleto: nomeCtrl.text,
-                          enderecoCompleto: enderecoCtrl.text,
-                          telefone: telefoneCtrl.text,
+                          cpf: cpfCtrl.text,
+                          telefone: telCtrl.text,
+                          enderecoCompleto: endCtrl.text,
+                          tipoAtendimento: tipoAtendimento,
+                          convenioNome: convenioCtrl.text,
                           valorPadraoSessao: valor,
                         );
+                      } else {
+                        await controller.atualizarPaciente(
+                          id: pacienteParaEditar.id,
+                          nomeCompleto: nomeCtrl.text,
+                          cpf: cpfCtrl.text,
+                          telefone: telCtrl.text,
+                          enderecoCompleto: endCtrl.text,
+                          tipoAtendimento: tipoAtendimento,
+                          convenioNome: convenioCtrl.text,
+                          valorPadraoSessao: valor,
+                        );
+                      }
 
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                  },
-                ),
-              ],
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -123,18 +206,13 @@ class PacientesPage extends ConsumerWidget {
           ),
         ],
       ),
-
       body: pacientesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) =>
-            Center(child: Text('Erro ao carregar pacientes: $err')),
+        error: (err, _) => Center(child: Text('Erro ao carregar: $err')),
         data: (pacientes) {
           if (pacientes.isEmpty) {
             return const Center(
-              child: Text(
-                'Nenhum paciente cadastrado.\nToque no botão + para começar.',
-                textAlign: TextAlign.center,
-              ),
+              child: Text('Nenhum paciente cadastrado ainda.'),
             );
           }
 
@@ -147,19 +225,36 @@ class PacientesPage extends ConsumerWidget {
               return Card(
                 child: ListTile(
                   leading: CircleAvatar(
-                    child: Text(p.nomeCompleto.substring(0, 1).toUpperCase()),
+                    child: Text(
+                      p.nomeCompleto.isNotEmpty
+                          ? p.nomeCompleto[0].toUpperCase()
+                          : '?',
+                    ),
                   ),
                   title: Text(
                     p.nomeCompleto,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  subtitle: Text(
-                    '${p.enderecoCompleto}${p.telefone != null ? '\nTel: ${p.telefone}' : ''}',
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p.enderecoCompleto,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (p.cpf != null && p.cpf!.isNotEmpty)
+                        Text(
+                          'CPF: ${p.cpf}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
                   ),
-                  isThreeLine: p.telefone != null,
-                  trailing: Text(
-                    'R\$ ${p.valorPadraoSessao.toStringAsFixed(2)}',
-                    style: Theme.of(context).textTheme.labelLarge,
+                  trailing: IconButton(
+                    tooltip: 'Editar paciente',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () =>
+                        _abrirFormPaciente(context, ref, pacienteParaEditar: p),
                   ),
                   onTap: () => context.go('/pacientes/${p.id}'),
                 ),
@@ -169,7 +264,7 @@ class PacientesPage extends ConsumerWidget {
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _abrirFormularioCadastro(context, ref),
+        onPressed: () => _abrirFormPaciente(context, ref),
         icon: const Icon(Icons.person_add),
         label: const Text('Paciente'),
       ),

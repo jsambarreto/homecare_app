@@ -5,7 +5,6 @@ import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
 import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 
-/// Dados consolidados do profissional para exibição na UI e nos PDFs
 class DadosProfissional {
   final String id;
   final String nomeCompleto;
@@ -13,6 +12,8 @@ class DadosProfissional {
   final String especialidade;
   final String? conselhoTipo;
   final String? conselhoNumero;
+  final String? cpf;
+  final String? enderecoCompleto;
 
   const DadosProfissional({
     required this.id,
@@ -21,6 +22,8 @@ class DadosProfissional {
     required this.especialidade,
     this.conselhoTipo,
     this.conselhoNumero,
+    this.cpf,
+    this.enderecoCompleto,
   });
 
   /// Ex: "CREFITO-7 123456-F" ou null se ambos estiverem vazios
@@ -50,6 +53,8 @@ final perfilProfissionalProvider = StreamProvider<DadosProfissional?>((ref) {
       especialidade: row.especialidade,
       conselhoTipo: row.conselhoTipo,
       conselhoNumero: row.conselhoNumero,
+      cpf: row.cpf,
+      enderecoCompleto: row.enderecoCompleto,
     );
   });
 });
@@ -73,22 +78,28 @@ class PerfilController {
     required this.profId,
   });
 
+  String? _limpar(String? v) {
+    final t = v?.trim();
+    return (t == null || t.isEmpty) ? null : t;
+  }
+
   Future<void> salvarPerfil({
     required String nomeCompleto,
     required String especialidade,
     String? conselhoTipo,
     String? conselhoNumero,
+    String? cpf,
+    String? enderecoCompleto,
   }) async {
     final user = supabase.auth.currentUser;
     final email = user?.email ?? '';
 
-    final tipo = conselhoTipo?.trim();
-    final tipoFinal = (tipo == null || tipo.isEmpty) ? null : tipo;
+    final tipoFinal = _limpar(conselhoTipo);
+    final numeroFinal = _limpar(conselhoNumero);
+    final cpfFinal = _limpar(cpf);
+    final enderecoFinal = _limpar(enderecoCompleto);
 
-    final numero = conselhoNumero?.trim();
-    final numeroFinal = (numero == null || numero.isEmpty) ? null : numero;
-
-    // 1. Salva localmente no Drift (offline-first)
+    // 1. Salva localmente no Drift
     await db
         .into(db.profissionais)
         .insertOnConflictUpdate(
@@ -99,12 +110,14 @@ class PerfilController {
             especialidade: especialidade.trim(),
             conselhoTipo: Value(tipoFinal),
             conselhoNumero: Value(numeroFinal),
+            cpf: Value(cpfFinal),
+            enderecoCompleto: Value(enderecoFinal),
             updatedAt: Value(DateTime.now()),
             syncStatus: const Value('pending'),
           ),
         );
 
-    // 2. Tenta atualizar imediatamente no Supabase se estiver logado e online
+    // 2. Envia para o Supabase se online
     if (user != null) {
       try {
         await supabase.from('profissionais').upsert({
@@ -112,15 +125,17 @@ class PerfilController {
           'nome_completo': nomeCompleto.trim(),
           'email': email,
           'especialidade': especialidade.trim(),
-          'registro_tipo': tipoFinal,
-          'registro_numero': numeroFinal,
+          'conselho_tipo': tipoFinal,
+          'conselho_numero': numeroFinal,
+          'cpf': cpfFinal,
+          'endereco_completo': enderecoFinal,
           'updated_at': DateTime.now().toIso8601String(),
         }, onConflict: 'id');
 
         await (db.update(db.profissionais)..where((t) => t.id.equals(profId)))
             .write(const ProfissionaisCompanion(syncStatus: Value('synced')));
       } catch (_) {
-        // Permanece 'pending' no Drift se estiver sem internet
+        // Mantém 'pending' se estiver offline
       }
     }
   }

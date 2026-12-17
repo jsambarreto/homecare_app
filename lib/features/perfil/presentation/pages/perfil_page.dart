@@ -15,8 +15,10 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
   final _formKey = GlobalKey<FormState>();
   final _nomeCtrl = TextEditingController();
   final _espCtrl = TextEditingController();
-  final _regTipoCtrl = TextEditingController();
-  final _regNumCtrl = TextEditingController();
+  final _conselhoTipoCtrl = TextEditingController();
+  final _conselhoNumCtrl = TextEditingController();
+  final _cpfCtrl = TextEditingController();
+  final _enderecoCtrl = TextEditingController();
 
   bool _inicializado = false;
   bool _salvando = false;
@@ -25,8 +27,10 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
   void dispose() {
     _nomeCtrl.dispose();
     _espCtrl.dispose();
-    _regTipoCtrl.dispose();
-    _regNumCtrl.dispose();
+    _conselhoTipoCtrl.dispose();
+    _conselhoNumCtrl.dispose();
+    _cpfCtrl.dispose();
+    _enderecoCtrl.dispose();
     super.dispose();
   }
 
@@ -40,8 +44,10 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
           .salvarPerfil(
             nomeCompleto: _nomeCtrl.text,
             especialidade: _espCtrl.text,
-            conselhoTipo: _regTipoCtrl.text,
-            conselhoNumero: _regNumCtrl.text,
+            conselhoTipo: _conselhoTipoCtrl.text,
+            conselhoNumero: _conselhoNumCtrl.text,
+            cpf: _cpfCtrl.text,
+            enderecoCompleto: _enderecoCtrl.text,
           );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -99,8 +105,10 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
           if (!_inicializado && perfil != null) {
             _nomeCtrl.text = perfil.nomeCompleto;
             _espCtrl.text = perfil.especialidade;
-            _regTipoCtrl.text = perfil.conselhoTipo ?? '';
-            _regNumCtrl.text = perfil.conselhoNumero ?? '';
+            _conselhoTipoCtrl.text = perfil.conselhoTipo ?? '';
+            _conselhoNumCtrl.text = perfil.conselhoNumero ?? '';
+            _cpfCtrl.text = perfil.cpf ?? '';
+            _enderecoCtrl.text = perfil.enderecoCompleto ?? '';
             _inicializado = true;
           }
 
@@ -155,7 +163,7 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
                           Expanded(
                             flex: 2,
                             child: TextFormField(
-                              controller: _regTipoCtrl,
+                              controller: _conselhoTipoCtrl,
                               textCapitalization: TextCapitalization.characters,
                               decoration: const InputDecoration(
                                 labelText: 'Conselho',
@@ -168,7 +176,7 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
                           Expanded(
                             flex: 3,
                             child: TextFormField(
-                              controller: _regNumCtrl,
+                              controller: _conselhoNumCtrl,
                               decoration: const InputDecoration(
                                 labelText: 'Número do Registro',
                                 hintText: 'Ex: 123456-F',
@@ -176,6 +184,26 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _cpfCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'CPF do Profissional',
+                          hintText: '000.000.000-00',
+                          prefixIcon: Icon(Icons.credit_card_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _enderecoCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Endereço Profissional',
+                          hintText: 'Rua, número, bairro, cidade - UF',
+                          prefixIcon: Icon(Icons.location_on_outlined),
+                        ),
                       ),
                       const SizedBox(height: 24),
                       FilledButton.icon(

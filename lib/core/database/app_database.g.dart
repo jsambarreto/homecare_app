@@ -149,6 +149,26 @@ class $ProfissionaisTable extends Profissionais
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _cpfMeta = const VerificationMeta('cpf');
+  @override
+  late final GeneratedColumn<String> cpf = GeneratedColumn<String>(
+    'cpf',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _enderecoCompletoMeta = const VerificationMeta(
+    'enderecoCompleto',
+  );
+  @override
+  late final GeneratedColumn<String> enderecoCompleto = GeneratedColumn<String>(
+    'endereco_completo',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -163,6 +183,8 @@ class $ProfissionaisTable extends Profissionais
     conselhoNumero,
     assinaturaUrl,
     logoUrl,
+    cpf,
+    enderecoCompleto,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -268,6 +290,21 @@ class $ProfissionaisTable extends Profissionais
         logoUrl.isAcceptableOrUnknown(data['logo_url']!, _logoUrlMeta),
       );
     }
+    if (data.containsKey('cpf')) {
+      context.handle(
+        _cpfMeta,
+        cpf.isAcceptableOrUnknown(data['cpf']!, _cpfMeta),
+      );
+    }
+    if (data.containsKey('endereco_completo')) {
+      context.handle(
+        _enderecoCompletoMeta,
+        enderecoCompleto.isAcceptableOrUnknown(
+          data['endereco_completo']!,
+          _enderecoCompletoMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -325,6 +362,14 @@ class $ProfissionaisTable extends Profissionais
         DriftSqlType.string,
         data['${effectivePrefix}logo_url'],
       ),
+      cpf: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cpf'],
+      ),
+      enderecoCompleto: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}endereco_completo'],
+      ),
     );
   }
 
@@ -347,6 +392,8 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
   final String? conselhoNumero;
   final String? assinaturaUrl;
   final String? logoUrl;
+  final String? cpf;
+  final String? enderecoCompleto;
   const Profissionai({
     required this.id,
     required this.createdAt,
@@ -360,6 +407,8 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
     this.conselhoNumero,
     this.assinaturaUrl,
     this.logoUrl,
+    this.cpf,
+    this.enderecoCompleto,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -385,6 +434,12 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
     }
     if (!nullToAbsent || logoUrl != null) {
       map['logo_url'] = Variable<String>(logoUrl);
+    }
+    if (!nullToAbsent || cpf != null) {
+      map['cpf'] = Variable<String>(cpf);
+    }
+    if (!nullToAbsent || enderecoCompleto != null) {
+      map['endereco_completo'] = Variable<String>(enderecoCompleto);
     }
     return map;
   }
@@ -413,6 +468,10 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
       logoUrl: logoUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(logoUrl),
+      cpf: cpf == null && nullToAbsent ? const Value.absent() : Value(cpf),
+      enderecoCompleto: enderecoCompleto == null && nullToAbsent
+          ? const Value.absent()
+          : Value(enderecoCompleto),
     );
   }
 
@@ -434,6 +493,8 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
       conselhoNumero: serializer.fromJson<String?>(json['conselhoNumero']),
       assinaturaUrl: serializer.fromJson<String?>(json['assinaturaUrl']),
       logoUrl: serializer.fromJson<String?>(json['logoUrl']),
+      cpf: serializer.fromJson<String?>(json['cpf']),
+      enderecoCompleto: serializer.fromJson<String?>(json['enderecoCompleto']),
     );
   }
   @override
@@ -452,6 +513,8 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
       'conselhoNumero': serializer.toJson<String?>(conselhoNumero),
       'assinaturaUrl': serializer.toJson<String?>(assinaturaUrl),
       'logoUrl': serializer.toJson<String?>(logoUrl),
+      'cpf': serializer.toJson<String?>(cpf),
+      'enderecoCompleto': serializer.toJson<String?>(enderecoCompleto),
     };
   }
 
@@ -468,6 +531,8 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
     Value<String?> conselhoNumero = const Value.absent(),
     Value<String?> assinaturaUrl = const Value.absent(),
     Value<String?> logoUrl = const Value.absent(),
+    Value<String?> cpf = const Value.absent(),
+    Value<String?> enderecoCompleto = const Value.absent(),
   }) => Profissionai(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -485,6 +550,10 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
         ? assinaturaUrl.value
         : this.assinaturaUrl,
     logoUrl: logoUrl.present ? logoUrl.value : this.logoUrl,
+    cpf: cpf.present ? cpf.value : this.cpf,
+    enderecoCompleto: enderecoCompleto.present
+        ? enderecoCompleto.value
+        : this.enderecoCompleto,
   );
   Profissionai copyWithCompanion(ProfissionaisCompanion data) {
     return Profissionai(
@@ -512,6 +581,10 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
           ? data.assinaturaUrl.value
           : this.assinaturaUrl,
       logoUrl: data.logoUrl.present ? data.logoUrl.value : this.logoUrl,
+      cpf: data.cpf.present ? data.cpf.value : this.cpf,
+      enderecoCompleto: data.enderecoCompleto.present
+          ? data.enderecoCompleto.value
+          : this.enderecoCompleto,
     );
   }
 
@@ -529,7 +602,9 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
           ..write('conselhoTipo: $conselhoTipo, ')
           ..write('conselhoNumero: $conselhoNumero, ')
           ..write('assinaturaUrl: $assinaturaUrl, ')
-          ..write('logoUrl: $logoUrl')
+          ..write('logoUrl: $logoUrl, ')
+          ..write('cpf: $cpf, ')
+          ..write('enderecoCompleto: $enderecoCompleto')
           ..write(')'))
         .toString();
   }
@@ -548,6 +623,8 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
     conselhoNumero,
     assinaturaUrl,
     logoUrl,
+    cpf,
+    enderecoCompleto,
   );
   @override
   bool operator ==(Object other) =>
@@ -564,7 +641,9 @@ class Profissionai extends DataClass implements Insertable<Profissionai> {
           other.conselhoTipo == this.conselhoTipo &&
           other.conselhoNumero == this.conselhoNumero &&
           other.assinaturaUrl == this.assinaturaUrl &&
-          other.logoUrl == this.logoUrl);
+          other.logoUrl == this.logoUrl &&
+          other.cpf == this.cpf &&
+          other.enderecoCompleto == this.enderecoCompleto);
 }
 
 class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
@@ -580,6 +659,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
   final Value<String?> conselhoNumero;
   final Value<String?> assinaturaUrl;
   final Value<String?> logoUrl;
+  final Value<String?> cpf;
+  final Value<String?> enderecoCompleto;
   final Value<int> rowid;
   const ProfissionaisCompanion({
     this.id = const Value.absent(),
@@ -594,6 +675,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
     this.conselhoNumero = const Value.absent(),
     this.assinaturaUrl = const Value.absent(),
     this.logoUrl = const Value.absent(),
+    this.cpf = const Value.absent(),
+    this.enderecoCompleto = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ProfissionaisCompanion.insert({
@@ -609,6 +692,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
     this.conselhoNumero = const Value.absent(),
     this.assinaturaUrl = const Value.absent(),
     this.logoUrl = const Value.absent(),
+    this.cpf = const Value.absent(),
+    this.enderecoCompleto = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        nomeCompleto = Value(nomeCompleto),
@@ -627,6 +712,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
     Expression<String>? conselhoNumero,
     Expression<String>? assinaturaUrl,
     Expression<String>? logoUrl,
+    Expression<String>? cpf,
+    Expression<String>? enderecoCompleto,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -642,6 +729,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
       if (conselhoNumero != null) 'conselho_numero': conselhoNumero,
       if (assinaturaUrl != null) 'assinatura_url': assinaturaUrl,
       if (logoUrl != null) 'logo_url': logoUrl,
+      if (cpf != null) 'cpf': cpf,
+      if (enderecoCompleto != null) 'endereco_completo': enderecoCompleto,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -659,6 +748,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
     Value<String?>? conselhoNumero,
     Value<String?>? assinaturaUrl,
     Value<String?>? logoUrl,
+    Value<String?>? cpf,
+    Value<String?>? enderecoCompleto,
     Value<int>? rowid,
   }) {
     return ProfissionaisCompanion(
@@ -674,6 +765,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
       conselhoNumero: conselhoNumero ?? this.conselhoNumero,
       assinaturaUrl: assinaturaUrl ?? this.assinaturaUrl,
       logoUrl: logoUrl ?? this.logoUrl,
+      cpf: cpf ?? this.cpf,
+      enderecoCompleto: enderecoCompleto ?? this.enderecoCompleto,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -717,6 +810,12 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
     if (logoUrl.present) {
       map['logo_url'] = Variable<String>(logoUrl.value);
     }
+    if (cpf.present) {
+      map['cpf'] = Variable<String>(cpf.value);
+    }
+    if (enderecoCompleto.present) {
+      map['endereco_completo'] = Variable<String>(enderecoCompleto.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -738,6 +837,8 @@ class ProfissionaisCompanion extends UpdateCompanion<Profissionai> {
           ..write('conselhoNumero: $conselhoNumero, ')
           ..write('assinaturaUrl: $assinaturaUrl, ')
           ..write('logoUrl: $logoUrl, ')
+          ..write('cpf: $cpf, ')
+          ..write('enderecoCompleto: $enderecoCompleto, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6582,6 +6683,8 @@ typedef $$ProfissionaisTableCreateCompanionBuilder =
       Value<String?> conselhoNumero,
       Value<String?> assinaturaUrl,
       Value<String?> logoUrl,
+      Value<String?> cpf,
+      Value<String?> enderecoCompleto,
       Value<int> rowid,
     });
 typedef $$ProfissionaisTableUpdateCompanionBuilder =
@@ -6598,6 +6701,8 @@ typedef $$ProfissionaisTableUpdateCompanionBuilder =
       Value<String?> conselhoNumero,
       Value<String?> assinaturaUrl,
       Value<String?> logoUrl,
+      Value<String?> cpf,
+      Value<String?> enderecoCompleto,
       Value<int> rowid,
     });
 
@@ -6805,6 +6910,16 @@ class $$ProfissionaisTableFilterComposer
 
   ColumnFilters<String> get logoUrl => $composableBuilder(
     column: $table.logoUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cpf => $composableBuilder(
+    column: $table.cpf,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get enderecoCompleto => $composableBuilder(
+    column: $table.enderecoCompleto,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7052,6 +7167,16 @@ class $$ProfissionaisTableOrderingComposer
     column: $table.logoUrl,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get cpf => $composableBuilder(
+    column: $table.cpf,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get enderecoCompleto => $composableBuilder(
+    column: $table.enderecoCompleto,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ProfissionaisTableAnnotationComposer
@@ -7110,6 +7235,14 @@ class $$ProfissionaisTableAnnotationComposer
 
   GeneratedColumn<String> get logoUrl =>
       $composableBuilder(column: $table.logoUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get cpf =>
+      $composableBuilder(column: $table.cpf, builder: (column) => column);
+
+  GeneratedColumn<String> get enderecoCompleto => $composableBuilder(
+    column: $table.enderecoCompleto,
+    builder: (column) => column,
+  );
 
   Expression<T> pacientesRefs<T extends Object>(
     Expression<T> Function($$PacientesTableAnnotationComposer a) f,
@@ -7336,6 +7469,8 @@ class $$ProfissionaisTableTableManager
                 Value<String?> conselhoNumero = const Value.absent(),
                 Value<String?> assinaturaUrl = const Value.absent(),
                 Value<String?> logoUrl = const Value.absent(),
+                Value<String?> cpf = const Value.absent(),
+                Value<String?> enderecoCompleto = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProfissionaisCompanion(
                 id: id,
@@ -7350,6 +7485,8 @@ class $$ProfissionaisTableTableManager
                 conselhoNumero: conselhoNumero,
                 assinaturaUrl: assinaturaUrl,
                 logoUrl: logoUrl,
+                cpf: cpf,
+                enderecoCompleto: enderecoCompleto,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7366,6 +7503,8 @@ class $$ProfissionaisTableTableManager
                 Value<String?> conselhoNumero = const Value.absent(),
                 Value<String?> assinaturaUrl = const Value.absent(),
                 Value<String?> logoUrl = const Value.absent(),
+                Value<String?> cpf = const Value.absent(),
+                Value<String?> enderecoCompleto = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProfissionaisCompanion.insert(
                 id: id,
@@ -7380,6 +7519,8 @@ class $$ProfissionaisTableTableManager
                 conselhoNumero: conselhoNumero,
                 assinaturaUrl: assinaturaUrl,
                 logoUrl: logoUrl,
+                cpf: cpf,
+                enderecoCompleto: enderecoCompleto,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

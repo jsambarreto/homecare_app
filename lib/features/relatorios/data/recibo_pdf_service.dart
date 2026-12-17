@@ -16,6 +16,16 @@ class ReciboPdfService {
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final dataRef = pagamento.dataPagamento ?? pagamento.dataVencimento;
 
+    final cpfPaciente =
+        (paciente.cpf != null && paciente.cpf!.trim().isNotEmpty)
+        ? paciente.cpf!.trim()
+        : 'Não informado';
+
+    final cpfProfissional =
+        (profissional?.cpf != null && profissional!.cpf!.trim().isNotEmpty)
+        ? profissional.cpf!.trim()
+        : 'Não informado';
+
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -23,6 +33,7 @@ class ReciboPdfService {
         build: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
+            // Cabeçalho do Prestador (Profissional)
             if (profissional != null) ...[
               pw.Text(
                 profissional.nomeCompleto.toUpperCase(),
@@ -42,18 +53,38 @@ class ReciboPdfService {
                   color: PdfColors.grey700,
                 ),
               ),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                'CPF: $cpfProfissional',
+                style: const pw.TextStyle(
+                  fontSize: 10,
+                  color: PdfColors.grey800,
+                ),
+              ),
+              if (profissional.enderecoCompleto != null &&
+                  profissional.enderecoCompleto!.trim().isNotEmpty)
+                pw.Text(
+                  'Endereço: ${profissional.enderecoCompleto}',
+                  style: const pw.TextStyle(
+                    fontSize: 9,
+                    color: PdfColors.grey700,
+                  ),
+                ),
               pw.Divider(height: 20),
             ],
+
             pw.Center(
               child: pw.Text(
                 'RECIBO DE PRESTAÇÃO DE SERVIÇOS DE SAÚDE',
                 style: pw.TextStyle(
-                  fontSize: 16,
+                  fontSize: 15,
                   fontWeight: pw.FontWeight.bold,
                 ),
               ),
             ),
-            pw.SizedBox(height: 24),
+            pw.SizedBox(height: 20),
+
+            // Corpo do Recibo (Comprovação IRPF)
             pw.Container(
               width: double.infinity,
               padding: const pw.EdgeInsets.all(16),
@@ -77,32 +108,36 @@ class ReciboPdfService {
                       pw.Text('Data: ${df.format(dataRef)}'),
                     ],
                   ),
-                  pw.Divider(height: 24),
+                  pw.Divider(height: 20),
                   pw.Text(
-                    'Recebi de ${paciente.nomeCompleto} a importância de '
-                    '${moeda.format(pagamento.valor)}, referente a serviços de '
-                    'atendimento domiciliar em saúde.',
+                    'Recebi de ${paciente.nomeCompleto}, inscrito(a) no CPF sob o nº $cpfPaciente, '
+                    'a importância de ${moeda.format(pagamento.valor)}, referente à prestação de '
+                    'serviços de atendimento domiciliar em saúde (${profissional?.especialidade ?? 'Saúde'}).',
                     style: const pw.TextStyle(fontSize: 12, lineSpacing: 4),
                   ),
-                  pw.SizedBox(height: 12),
-                  if (pagamento.formaPagamento != null)
+                  pw.SizedBox(height: 14),
+                  if (pagamento.formaPagamento != null &&
+                      pagamento.formaPagamento!.trim().isNotEmpty)
                     pw.Text(
                       'Forma de pagamento: ${pagamento.formaPagamento!.toUpperCase()}',
-                      style: const pw.TextStyle(fontSize: 11),
+                      style: const pw.TextStyle(fontSize: 10),
                     ),
                   pw.Text(
-                    'Endereço do atendimento: ${paciente.enderecoCompleto}',
-                    style: const pw.TextStyle(fontSize: 11),
+                    'Local do atendimento: ${paciente.enderecoCompleto}',
+                    style: const pw.TextStyle(fontSize: 10),
                   ),
                 ],
               ),
             ),
-            pw.SizedBox(height: 60),
+
+            pw.SizedBox(height: 56),
+
+            // Assinatura do Profissional
             pw.Center(
               child: pw.Column(
                 children: [
                   pw.Container(
-                    width: 240,
+                    width: 260,
                     decoration: const pw.BoxDecoration(
                       border: pw.Border(top: pw.BorderSide()),
                     ),
@@ -110,6 +145,7 @@ class ReciboPdfService {
                   pw.SizedBox(height: 6),
                   pw.Text(
                     profissional?.nomeCompleto ?? 'Assinatura do Profissional',
+                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                   ),
                   if (profissional?.registroFormatado != null)
                     pw.Text(
@@ -119,6 +155,13 @@ class ReciboPdfService {
                         color: PdfColors.grey700,
                       ),
                     ),
+                  pw.Text(
+                    'CPF: $cpfProfissional',
+                    style: const pw.TextStyle(
+                      fontSize: 9,
+                      color: PdfColors.grey700,
+                    ),
+                  ),
                 ],
               ),
             ),

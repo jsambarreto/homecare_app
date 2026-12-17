@@ -10,6 +10,8 @@ class Profissionais extends Table with SyncMetadataMixin {
   TextColumn get conselhoNumero => text().nullable()();
   TextColumn get assinaturaUrl => text().nullable()();
   TextColumn get logoUrl => text().nullable()();
+  TextColumn get cpf => text().nullable()();
+  TextColumn get enderecoCompleto => text().nullable()();
 }
 
 class Pacientes extends Table with SyncMetadataMixin {
