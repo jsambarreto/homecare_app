@@ -69,7 +69,7 @@ class FinanceiroPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  value: pacienteAtual.id,
+                  initialValue: pacienteAtual.id,
                   decoration: const InputDecoration(labelText: 'Paciente *'),
                   items: pacientes
                       .map(
@@ -131,7 +131,7 @@ class FinanceiroPage extends ConsumerWidget {
                 ),
                 if (jaPago) ...[
                   DropdownButtonFormField<String>(
-                    value: formaPagamento,
+                    initialValue: formaPagamento,
                     decoration: const InputDecoration(
                       labelText: 'Forma de pagamento',
                     ),
@@ -250,7 +250,7 @@ class FinanceiroPage extends ConsumerWidget {
         builder: (ctx, setState) => AlertDialog(
           title: const Text('Confirmar Pagamento'),
           content: DropdownButtonFormField<String>(
-            value: forma,
+            initialValue: forma,
             decoration: const InputDecoration(labelText: 'Forma de pagamento'),
             items: const [
               DropdownMenuItem(value: 'pix', child: Text('Pix')),

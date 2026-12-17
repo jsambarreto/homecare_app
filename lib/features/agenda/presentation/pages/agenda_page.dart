@@ -71,7 +71,7 @@ class AgendaPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  value: pacienteSelecionadoId,
+                  initialValue: pacienteSelecionadoId,
                   decoration: const InputDecoration(labelText: 'Paciente *'),
                   items: pacientes
                       .map(
@@ -124,7 +124,7 @@ class AgendaPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
-                  value: duracaoMinutos,
+                  initialValue: duracaoMinutos,
                   decoration: const InputDecoration(labelText: 'Duração'),
                   items: const [
                     DropdownMenuItem(value: 30, child: Text('30 minutos')),
@@ -323,7 +323,7 @@ class AgendaPage extends ConsumerWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: cor.withOpacity(0.15),
+                                color: cor.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(

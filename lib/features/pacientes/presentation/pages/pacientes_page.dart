@@ -99,7 +99,7 @@ class PacientesPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: tipoAtendimento,
+                    initialValue: tipoAtendimento,
                     decoration: const InputDecoration(
                       labelText: 'Tipo de atendimento',
                     ),
