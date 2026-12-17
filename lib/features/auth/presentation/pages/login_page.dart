@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:homecare_app/core/sync/sync_engine.dart';
+import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -21,33 +22,88 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   bool _modoCadastro = false;
   bool _carregando = false;
 
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _senhaCtrl.dispose();
+    _nomeCtrl.dispose();
+    _espCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _submeter() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _carregando = true);
 
+    final auth = ref.read(authControllerProvider);
+    final eraCadastro = _modoCadastro;
+
+    // 1. Autenticação (login ou cadastro)
     try {
-      final auth = ref.read(authControllerProvider);
-      if (_modoCadastro) {
-        await auth.cadastrar(
+      if (eraCadastro) {
+        final entrouDireto = await auth.cadastrar(
           nomeCompleto: _nomeCtrl.text,
           especialidade: _espCtrl.text,
           email: _emailCtrl.text,
           password: _senhaCtrl.text,
         );
+
+        if (!entrouDireto) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Conta criada! Confirme seu e-mail para fazer o primeiro login.',
+                ),
+              ),
+            );
+            setState(() => _modoCadastro = false);
+          }
+          return;
+        }
       } else {
         await auth.entrar(_emailCtrl.text, _senhaCtrl.text);
-        await ref.read(syncEngineProvider).sincronizarTudo();
       }
-
-      if (mounted) context.go('/pacientes');
+    } on AuthException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro de autenticação: ${e.message}')),
+        );
+      }
+      return;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Erro de autenticação: $e')));
       }
+      return;
     } finally {
-      if (mounted) setState(() => _carregando = false);
+      if (mounted && eraCadastro) {
+        // Libera o botão caso tenha parado no fluxo de confirmação de e-mail
+        setState(() => _carregando = false);
+      }
     }
+
+    // 2. Sincronização inicial separada da autenticação
+    if (!eraCadastro) {
+      try {
+        await ref.read(syncEngineProvider).sincronizarTudo();
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Login realizado, mas a sincronização inicial falhou: $e',
+              ),
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _carregando = false);
+      }
+    }
+
+    if (mounted) context.go('/pacientes');
   }
 
   @override
@@ -127,8 +183,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   ),
                   const SizedBox(height: 12),
                   TextButton(
-                    onPressed: () =>
-                        setState(() => _modoCadastro = !_modoCadastro),
+                    onPressed: _carregando
+                        ? null
+                        : () => setState(() => _modoCadastro = !_modoCadastro),
                     child: Text(
                       _modoCadastro
                           ? 'Já tem conta? Entrar'

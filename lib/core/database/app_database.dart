@@ -32,7 +32,11 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(profissionais, profissionais.enderecoCompleto);
       }
     },
+    beforeOpen: (details) async {
+      await customStatement('PRAGMA foreign_keys = ON');
+    },
   );
+
   static QueryExecutor _openConnection() {
     return driftDatabase(name: 'homecare_local_db');
   }
