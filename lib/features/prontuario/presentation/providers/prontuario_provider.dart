@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
-
-import '../../../../core/database/app_database.dart';
-import '../../../../core/database/database_provider.dart';
+import 'package:homecare_app/core/database/app_database.dart';
+import 'package:homecare_app/core/database/database_provider.dart';
+import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 
 final pacientePorIdProvider = StreamProvider.family<Paciente?, String>((
   ref,
@@ -38,14 +38,18 @@ final evolucoesDoPacienteProvider =
     });
 
 final prontuarioControllerProvider = Provider<ProntuarioController>((ref) {
-  return ProntuarioController(ref.watch(appDatabaseProvider));
+  return ProntuarioController(
+    db: ref.watch(appDatabaseProvider),
+    profId: ref.watch(profissionalAtualIdProvider),
+  );
 });
 
 class ProntuarioController {
-  final AppDatabase _db;
+  final AppDatabase db;
+  final String profId;
   static const _uuid = Uuid();
 
-  ProntuarioController(this._db);
+  ProntuarioController({required this.db, required this.profId});
 
   Future<void> salvarAnamnese({
     required String pacienteId,
@@ -53,12 +57,12 @@ class ProntuarioController {
     String? diagnosticoClinico,
     String? comorbidadesAlergias,
   }) async {
-    await _db
-        .into(_db.anamneses)
+    await db
+        .into(db.anamneses)
         .insert(
           AnamnesesCompanion.insert(
             id: _uuid.v4(),
-            profissionalId: kProfissionalLocalId,
+            profissionalId: profId,
             pacienteId: pacienteId,
             queixaPrincipal: queixaPrincipal.trim(),
             diagnosticoClinico: Value(_nullIfEmpty(diagnosticoClinico)),
@@ -72,12 +76,12 @@ class ProntuarioController {
     required String descricaoClinica,
     bool finalizar = false,
   }) async {
-    await _db
-        .into(_db.evolucoes)
+    await db
+        .into(db.evolucoes)
         .insert(
           EvolucoesCompanion.insert(
             id: _uuid.v4(),
-            profissionalId: kProfissionalLocalId,
+            profissionalId: profId,
             pacienteId: pacienteId,
             descricaoClinica: descricaoClinica.trim(),
             finalizado: Value(finalizar),
@@ -86,8 +90,8 @@ class ProntuarioController {
   }
 
   Future<void> finalizarEvolucao(String evolucaoId) async {
-    await (_db.update(
-      _db.evolucoes,
+    await (db.update(
+      db.evolucoes,
     )..where((e) => e.id.equals(evolucaoId))).write(
       EvolucoesCompanion(
         finalizado: const Value(true),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
+import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 
 class PagamentoComPaciente {
   final Pagamento pagamento;
@@ -42,15 +43,18 @@ final pagamentosProvider = StreamProvider<List<PagamentoComPaciente>>((ref) {
 });
 
 final financeiroControllerProvider = Provider<FinanceiroController>((ref) {
-  return FinanceiroController(ref.watch(appDatabaseProvider));
+  return FinanceiroController(
+    db: ref.watch(appDatabaseProvider),
+    profId: ref.watch(profissionalAtualIdProvider),
+  );
 });
 
 class FinanceiroController {
-  final AppDatabase _db;
+  final AppDatabase db;
+  final String profId;
   static const _uuid = Uuid();
 
-  FinanceiroController(this._db);
-
+  FinanceiroController({required this.db, required this.profId});
   Future<void> criarPagamento({
     required String pacienteId,
     required double valor,
@@ -58,12 +62,12 @@ class FinanceiroController {
     required bool jaPago,
     String? formaPagamento,
   }) async {
-    await _db
-        .into(_db.pagamentos)
+    await db
+        .into(db.pagamentos)
         .insert(
           PagamentosCompanion.insert(
             id: _uuid.v4(),
-            profissionalId: kProfissionalLocalId,
+            profissionalId: profId,
             pacienteId: pacienteId,
             valor: valor,
             dataVencimento: dataVencimento,
@@ -75,8 +79,8 @@ class FinanceiroController {
   }
 
   Future<void> marcarComoPago(String pagamentoId, String formaPagamento) async {
-    await (_db.update(
-      _db.pagamentos,
+    await (db.update(
+      db.pagamentos,
     )..where((p) => p.id.equals(pagamentoId))).write(
       PagamentosCompanion(
         status: const Value('pago'),
@@ -89,8 +93,8 @@ class FinanceiroController {
   }
 
   Future<void> marcarReciboGerado(String pagamentoId) async {
-    await (_db.update(
-      _db.pagamentos,
+    await (db.update(
+      db.pagamentos,
     )..where((p) => p.id.equals(pagamentoId))).write(
       PagamentosCompanion(
         reciboGerado: const Value(true),
