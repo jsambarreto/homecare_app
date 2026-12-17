@@ -12,9 +12,12 @@ final authStateProvider = StreamProvider<AuthState>((ref) {
   return ref.watch(supabaseClientProvider).auth.onAuthStateChange;
 });
 
-/// Retorna o UUID do usuário logado no Supabase (ou o ID local se offline/sem login)
+/// Reage imediatamente a login/logout sem ficar preso no ID local
 final profissionalAtualIdProvider = Provider<String>((ref) {
-  final user = ref.watch(supabaseClientProvider).auth.currentUser;
+  final authState = ref.watch(authStateProvider);
+  final user =
+      authState.valueOrNull?.session?.user ??
+      ref.watch(supabaseClientProvider).auth.currentUser;
   return user?.id ?? kProfissionalLocalId;
 });
 
@@ -54,7 +57,6 @@ class AuthController {
     final user = res.user;
     if (user == null) throw Exception('Não foi possível criar a conta.');
 
-    // 1. Cria o perfil no PostgreSQL (Supabase)
     await _supabase.from('profissionais').upsert({
       'id': user.id,
       'nome_completo': nomeCompleto.trim(),
@@ -62,7 +64,6 @@ class AuthController {
       'especialidade': especialidade.trim(),
     });
 
-    // 2. Espelha no Drift local
     await _db
         .into(_db.profissionais)
         .insertOnConflictUpdate(
@@ -96,6 +97,10 @@ class AuthController {
               nomeCompleto: data['nome_completo'] as String,
               email: data['email'] as String,
               especialidade: data['especialidade'] as String,
+              conselhoTipo: Value(data['conselho_tipo'] as String?),
+              conselhoNumero: Value(data['conselho_numero'] as String?),
+              cpf: Value(data['cpf'] as String?),
+              enderecoCompleto: Value(data['endereco_completo'] as String?),
               syncStatus: const Value('synced'),
             ),
           );

@@ -18,6 +18,7 @@ final filtroStatusFinanceiroProvider = StateProvider<String>((ref) => 'todos');
 // Stream reativo de todos os pagamentos com os dados do paciente
 final pagamentosProvider = StreamProvider<List<PagamentoComPaciente>>((ref) {
   final db = ref.watch(appDatabaseProvider);
+  final profId = ref.watch(profissionalAtualIdProvider);
 
   final query =
       db.select(db.pagamentos).join([
@@ -27,7 +28,7 @@ final pagamentosProvider = StreamProvider<List<PagamentoComPaciente>>((ref) {
           ),
         ])
         ..where(
-          db.pagamentos.profissionalId.equals(kProfissionalLocalId) &
+          db.pagamentos.profissionalId.equals(profId) &
               db.pagamentos.deletedAt.isNull(),
         )
         ..orderBy([OrderingTerm.desc(db.pagamentos.dataVencimento)]);
@@ -55,6 +56,7 @@ class FinanceiroController {
   static const _uuid = Uuid();
 
   FinanceiroController({required this.db, required this.profId});
+
   Future<void> criarPagamento({
     required String pacienteId,
     required double valor,
@@ -74,6 +76,7 @@ class FinanceiroController {
             dataPagamento: Value(jaPago ? DateTime.now() : null),
             formaPagamento: Value(jaPago ? formaPagamento : null),
             status: Value(jaPago ? 'pago' : 'pendente'),
+            syncStatus: const Value('pending'),
           ),
         );
   }

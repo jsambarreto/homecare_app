@@ -1,13 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:homecare_app/core/widgets/sync_icon_button.dart';
 import 'package:homecare_app/features/financeiro/presentation/providers/financeiro_provider.dart';
 import 'package:homecare_app/features/pacientes/presentation/providers/pacientes_provider.dart';
+import 'package:homecare_app/features/perfil/presentation/providers/perfil_provider.dart';
 import 'package:homecare_app/features/relatorios/data/recibo_pdf_service.dart';
-import 'package:homecare_app/core/widgets/sync_icon_button.dart';
 
 class FinanceiroPage extends ConsumerWidget {
   const FinanceiroPage({super.key});
+
+  double _parseValor(String raw) {
+    var limpo = raw.replaceAll('R\$', '').replaceAll(' ', '').trim();
+    if (limpo.contains(',') && limpo.contains('.')) {
+      limpo = limpo.replaceAll('.', '').replaceAll(',', '.');
+    } else {
+      limpo = limpo.replaceAll(',', '.');
+    }
+    return double.tryParse(limpo) ?? 0.0;
+  }
 
   void _abrirFormPagamento(BuildContext context, WidgetRef ref) {
     final pacientes = ref.read(pacientesAtivosProvider).valueOrNull ?? [];
@@ -24,11 +36,15 @@ class FinanceiroPage extends ConsumerWidget {
 
     var pacienteAtual = pacientes.first;
     final valorCtrl = TextEditingController(
-      text: pacienteAtual.valorPadraoSessao.toStringAsFixed(2),
+      text: pacienteAtual.valorPadraoSessao > 0
+          ? pacienteAtual.valorPadraoSessao.toStringAsFixed(2)
+          : '',
     );
     DateTime vencimento = DateTime.now();
     bool jaPago = false;
     String formaPagamento = 'pix';
+    bool salvando = false;
+    String? erroModal;
 
     showModalBottomSheet(
       context: context,
@@ -68,9 +84,10 @@ class FinanceiroPage extends ConsumerWidget {
                     final novo = pacientes.firstWhere((p) => p.id == id);
                     setState(() {
                       pacienteAtual = novo;
-                      valorCtrl.text = novo.valorPadraoSessao.toStringAsFixed(
-                        2,
-                      );
+                      valorCtrl.text = novo.valorPadraoSessao > 0
+                          ? novo.valorPadraoSessao.toStringAsFixed(2)
+                          : '';
+                      erroModal = null;
                     });
                   },
                 ),
@@ -80,7 +97,13 @@ class FinanceiroPage extends ConsumerWidget {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(labelText: 'Valor (R\$) *'),
+                  decoration: const InputDecoration(
+                    labelText: 'Valor (R\$) *',
+                    hintText: 'Ex: 150,00',
+                  ),
+                  onChanged: (_) {
+                    if (erroModal != null) setState(() => erroModal = null);
+                  },
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -133,27 +156,79 @@ class FinanceiroPage extends ConsumerWidget {
                     },
                   ),
                 ],
+                if (erroModal != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      erroModal!,
+                      style: TextStyle(
+                        color: Theme.of(ctx).colorScheme.onErrorContainer,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 FilledButton.icon(
-                  icon: const Icon(Icons.save),
-                  label: const Text('Salvar Lançamento'),
-                  onPressed: () async {
-                    final valor =
-                        double.tryParse(valorCtrl.text.replaceAll(',', '.')) ??
-                        0.0;
-                    if (valor <= 0) return;
+                  icon: salvando
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save),
+                  label: Text(salvando ? 'Salvando...' : 'Salvar Lançamento'),
+                  onPressed: salvando
+                      ? null
+                      : () async {
+                          final valor = _parseValor(valorCtrl.text);
+                          if (valor <= 0) {
+                            setState(() {
+                              erroModal = 'Informe um valor maior que zero (ex: 150,00).';
+                            });
+                            return;
+                          }
 
-                    await ref
-                        .read(financeiroControllerProvider)
-                        .criarPagamento(
-                          pacienteId: pacienteAtual.id,
-                          valor: valor,
-                          dataVencimento: vencimento,
-                          jaPago: jaPago,
-                          formaPagamento: formaPagamento,
-                        );
-                    if (ctx.mounted) Navigator.of(ctx).pop();
-                  },
+                          setState(() {
+                            salvando = true;
+                            erroModal = null;
+                          });
+
+                          try {
+                            await ref
+                                .read(financeiroControllerProvider)
+                                .criarPagamento(
+                                  pacienteId: pacienteAtual.id,
+                                  valor: valor,
+                                  dataVencimento: vencimento,
+                                  jaPago: jaPago,
+                                  formaPagamento: formaPagamento,
+                                );
+
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Lançamento salvo com sucesso.',
+                                  ),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setState(() {
+                                salvando = false;
+                                erroModal = 'Erro ao salvar lançamento: $e';
+                              });
+                            }
+                          }
+                        },
                 ),
               ],
             ),
@@ -215,13 +290,22 @@ class FinanceiroPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pagamentosAsync = ref.watch(pagamentosProvider);
     final filtro = ref.watch(filtroStatusFinanceiroProvider);
+    ref.watch(perfilProfissionalProvider);
+
     final moeda = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
     final df = DateFormat('dd/MM/yyyy');
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Financeiro'),
-        actions: const [SyncIconButton()],
+        actions: [
+          const SyncIconButton(),
+          IconButton(
+            tooltip: 'Perfil do Profissional',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () => context.push('/perfil'),
+          ),
+        ],
       ),
       body: pagamentosAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -245,7 +329,6 @@ class FinanceiroPage extends ConsumerWidget {
 
           return Column(
             children: [
-              // Cards de Resumo
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 child: Row(
@@ -268,8 +351,6 @@ class FinanceiroPage extends ConsumerWidget {
                   ],
                 ),
               ),
-
-              // Filtros
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -309,8 +390,6 @@ class FinanceiroPage extends ConsumerWidget {
                   ],
                 ),
               ),
-
-              // Lista de Lançamentos
               Expanded(
                 child: filtrados.isEmpty
                     ? const Center(child: Text('Nenhum lançamento encontrado.'))
@@ -374,9 +453,13 @@ class FinanceiroPage extends ConsumerWidget {
                                       tooltip: 'Emitir Recibo PDF',
                                       icon: const Icon(Icons.receipt_long),
                                       onPressed: () async {
+                                        final profissional = await ref.read(
+                                          perfilProfissionalProvider.future,
+                                        );
                                         await ReciboPdfService.emitirRecibo(
                                           pagamento: pag,
                                           paciente: pac,
+                                          profissional: profissional,
                                         );
                                         await ref
                                             .read(financeiroControllerProvider)
