@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
 import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:homecare_app/core/storage/assinatura_storage_service.dart';
 
 final syncEmAndamentoProvider = StateProvider<bool>((ref) => false);
 
@@ -337,7 +338,11 @@ class SyncEngine {
             ))
             .get();
 
+    final storage = AssinaturaStorageService(supabase: supabase);
+
     for (final e in pendentes) {
+      await storage.garantirUploadLocal(e.assinaturaPacienteUrl);
+
       await supabase.from('evolucoes').upsert({
         'id': e.id,
         'profissional_id': profId,

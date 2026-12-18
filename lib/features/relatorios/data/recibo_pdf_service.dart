@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -10,6 +12,7 @@ class ReciboPdfService {
     required Pagamento pagamento,
     required Paciente paciente,
     DadosProfissional? profissional,
+    Uint8List? assinaturaProfissionalBytes,
   }) async {
     final pdf = pw.Document();
     final df = DateFormat('dd/MM/yyyy');
@@ -26,6 +29,10 @@ class ReciboPdfService {
         ? profissional.cpf!.trim()
         : 'Não informado';
 
+    final temAssinatura =
+        assinaturaProfissionalBytes != null &&
+        assinaturaProfissionalBytes.isNotEmpty;
+
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -33,7 +40,6 @@ class ReciboPdfService {
         build: (context) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            // Cabeçalho do Prestador (Profissional)
             if (profissional != null) ...[
               pw.Text(
                 profissional.nomeCompleto.toUpperCase(),
@@ -72,7 +78,6 @@ class ReciboPdfService {
                 ),
               pw.Divider(height: 20),
             ],
-
             pw.Center(
               child: pw.Text(
                 'RECIBO DE PRESTAÇÃO DE SERVIÇOS DE SAÚDE',
@@ -83,8 +88,6 @@ class ReciboPdfService {
               ),
             ),
             pw.SizedBox(height: 20),
-
-            // Corpo do Recibo (Comprovação IRPF)
             pw.Container(
               width: double.infinity,
               padding: const pw.EdgeInsets.all(16),
@@ -129,13 +132,19 @@ class ReciboPdfService {
                 ],
               ),
             ),
-
-            pw.SizedBox(height: 56),
-
-            // Assinatura do Profissional
+            pw.SizedBox(height: temAssinatura ? 28 : 56),
             pw.Center(
               child: pw.Column(
                 children: [
+                  if (temAssinatura) ...[
+                    pw.Image(
+                      pw.MemoryImage(assinaturaProfissionalBytes),
+                      width: 190,
+                      height: 60,
+                      fit: pw.BoxFit.contain,
+                    ),
+                    pw.SizedBox(height: 2),
+                  ],
                   pw.Container(
                     width: 260,
                     decoration: const pw.BoxDecoration(

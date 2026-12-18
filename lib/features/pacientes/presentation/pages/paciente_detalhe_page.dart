@@ -1,10 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-
-import '../../../../core/database/app_database.dart';
-import '../../../prontuario/presentation/providers/prontuario_provider.dart';
-import '../../../relatorios/data/prontuario_pdf_service.dart';
+import 'package:homecare_app/core/database/app_database.dart';
+import 'package:homecare_app/core/widgets/assinatura_pad.dart';
+import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:homecare_app/features/perfil/presentation/providers/perfil_provider.dart';
+import 'package:homecare_app/features/prontuario/presentation/providers/prontuario_provider.dart';
+import 'package:homecare_app/features/relatorios/data/prontuario_pdf_service.dart';
 
 class PacienteDetalhePage extends ConsumerWidget {
   final String pacienteId;
@@ -16,6 +20,7 @@ class PacienteDetalhePage extends ConsumerWidget {
     final pacienteAsync = ref.watch(pacientePorIdProvider(pacienteId));
     final anamnesesAsync = ref.watch(anamnesesDoPacienteProvider(pacienteId));
     final evolucoesAsync = ref.watch(evolucoesDoPacienteProvider(pacienteId));
+    ref.watch(perfilProfissionalProvider);
 
     return pacienteAsync.when(
       loading: () =>
@@ -41,12 +46,47 @@ class PacienteDetalhePage extends ConsumerWidget {
                 IconButton(
                   tooltip: 'Gerar Prontuário em PDF',
                   icon: const Icon(Icons.picture_as_pdf),
-                  onPressed: () {
-                    ProntuarioPdfService.visualizarProntuario(
-                      paciente: paciente,
-                      anamneses: anamnesesAsync.valueOrNull ?? [],
-                      evolucoes: evolucoesAsync.valueOrNull ?? [],
-                    );
+                  onPressed: () async {
+                    try {
+                      final profissional = await ref.read(
+                        perfilProfissionalProvider.future,
+                      );
+                      final storage = ref.read(
+                        assinaturaStorageServiceProvider,
+                      );
+                      final assinaturaProfBytes = await storage.carregarBytes(
+                        profissional?.assinaturaUrl,
+                      );
+
+                      final evolucoes = evolucoesAsync.valueOrNull ?? [];
+                      final assinaturasPacientes = <String, Uint8List>{};
+                      for (final ev in evolucoes) {
+                        final path = ev.assinaturaPacienteUrl;
+                        if (path != null && path.trim().isNotEmpty) {
+                          final bytes = await storage.carregarBytes(path);
+                          if (bytes != null && bytes.isNotEmpty) {
+                            assinaturasPacientes[ev.id] = bytes;
+                          }
+                        }
+                      }
+
+                      await ProntuarioPdfService.visualizarProntuario(
+                        paciente: paciente,
+                        anamneses: anamnesesAsync.valueOrNull ?? [],
+                        evolucoes: evolucoes,
+                        profissional: profissional,
+                        assinaturaProfissionalBytes: assinaturaProfBytes,
+                        assinaturasPacientesPorEvolucao: assinaturasPacientes,
+                      );
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Erro ao gerar prontuário PDF: $e'),
+                          ),
+                        );
+                      }
+                    }
                   },
                 ),
               ],
@@ -142,15 +182,25 @@ class _AbaAnamnese extends ConsumerWidget {
                   label: const Text('Salvar Anamnese'),
                   onPressed: () async {
                     if (!formKey.currentState!.validate()) return;
-                    await ref
-                        .read(prontuarioControllerProvider)
-                        .salvarAnamnese(
-                          pacienteId: pacienteId,
-                          queixaPrincipal: queixaCtrl.text,
-                          diagnosticoClinico: diagCtrl.text,
-                          comorbidadesAlergias: alergiasCtrl.text,
+                    try {
+                      await ref
+                          .read(prontuarioControllerProvider)
+                          .salvarAnamnese(
+                            pacienteId: pacienteId,
+                            queixaPrincipal: queixaCtrl.text,
+                            diagnosticoClinico: diagCtrl.text,
+                            comorbidadesAlergias: alergiasCtrl.text,
+                          );
+                      if (ctx.mounted) Navigator.of(ctx).pop();
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Erro ao salvar anamnese: $e'),
+                          ),
                         );
-                    if (ctx.mounted) Navigator.of(ctx).pop();
+                      }
+                    }
                   },
                 ),
               ],
@@ -252,6 +302,8 @@ class _AbaEvolucoes extends ConsumerWidget {
     final formKey = GlobalKey<FormState>();
     final descCtrl = TextEditingController();
     bool finalizarAgora = false;
+    bool salvando = false;
+    Uint8List? assinaturaBytes;
 
     showModalBottomSheet(
       context: context,
@@ -287,12 +339,65 @@ class _AbaEvolucoes extends ConsumerWidget {
                         ? 'Descreva a evolução'
                         : null,
                   ),
+                  const SizedBox(height: 12),
+                  if (assinaturaBytes != null) ...[
+                    Container(
+                      height: 84,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(
+                          color: Theme.of(ctx).colorScheme.outlineVariant,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Image.memory(
+                        assinaturaBytes!,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.draw_outlined, size: 18),
+                        label: Text(
+                          assinaturaBytes == null
+                              ? 'Coletar assinatura do paciente'
+                              : 'Refazer assinatura',
+                        ),
+                        onPressed: salvando
+                            ? null
+                            : () async {
+                                final bytes = await capturarAssinaturaDialog(
+                                  ctx,
+                                  titulo: 'Assinatura do Paciente',
+                                  subtitulo:
+                                      'Confirmação de atendimento realizado.',
+                                );
+                                if (bytes != null) {
+                                  setState(() => assinaturaBytes = bytes);
+                                }
+                              },
+                      ),
+                      if (assinaturaBytes != null)
+                        TextButton(
+                          onPressed: salvando
+                              ? null
+                              : () => setState(() => assinaturaBytes = null),
+                          child: const Text('Remover'),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: finalizarAgora,
-                    onChanged: (v) =>
-                        setState(() => finalizarAgora = v ?? false),
+                    onChanged: salvando
+                        ? null
+                        : (v) => setState(() => finalizarAgora = v ?? false),
                     title: const Text('Finalizar registro agora'),
                     subtitle: const Text(
                       'Registros finalizados tornam-se imutáveis no prontuário.',
@@ -300,19 +405,51 @@ class _AbaEvolucoes extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    icon: const Icon(Icons.save),
-                    label: const Text('Salvar Evolução'),
-                    onPressed: () async {
-                      if (!formKey.currentState!.validate()) return;
-                      await ref
-                          .read(prontuarioControllerProvider)
-                          .adicionarEvolucao(
-                            pacienteId: pacienteId,
-                            descricaoClinica: descCtrl.text,
-                            finalizar: finalizarAgora,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    },
+                    icon: salvando
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save),
+                    label: Text(salvando ? 'Salvando...' : 'Salvar Evolução'),
+                    onPressed: salvando
+                        ? null
+                        : () async {
+                            if (!formKey.currentState!.validate()) return;
+                            setState(() => salvando = true);
+                            try {
+                              final res = await ref
+                                  .read(prontuarioControllerProvider)
+                                  .adicionarEvolucao(
+                                    pacienteId: pacienteId,
+                                    descricaoClinica: descCtrl.text,
+                                    finalizar: finalizarAgora,
+                                    assinaturaPacienteBytes: assinaturaBytes,
+                                  );
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                              if (context.mounted && res.erroUpload != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Evolução salva localmente; a assinatura será enviada ao sincronizar (${res.erroUpload}).',
+                                    ),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                setState(() => salvando = false);
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Erro ao salvar evolução: $e',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
+                          },
                   ),
                 ],
               ),
@@ -321,6 +458,40 @@ class _AbaEvolucoes extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _assinarEvolucaoExistente(
+    BuildContext context,
+    WidgetRef ref,
+    String evolucaoId,
+  ) async {
+    final bytes = await capturarAssinaturaDialog(
+      context,
+      titulo: 'Assinatura do Paciente',
+      subtitulo: 'Confirmação de atendimento realizado.',
+    );
+    if (bytes == null || !context.mounted) return;
+
+    try {
+      final res = await ref
+          .read(prontuarioControllerProvider)
+          .salvarAssinaturaPaciente(evolucaoId: evolucaoId, pngBytes: bytes);
+      if (context.mounted) {
+        final msg = res.erroUpload != null
+            ? 'Assinatura salva localmente; será enviada ao sincronizar.'
+            : res.enviadaNuvem
+            ? 'Assinatura salva e enviada para a nuvem.'
+            : 'Assinatura salva localmente.';
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(msg)));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao salvar assinatura: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -344,6 +515,10 @@ class _AbaEvolucoes extends ConsumerWidget {
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               final ev = lista[index];
+              final temAssinatura =
+                  ev.assinaturaPacienteUrl != null &&
+                  ev.assinaturaPacienteUrl!.trim().isNotEmpty;
+
               return Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -357,26 +532,67 @@ class _AbaEvolucoes extends ConsumerWidget {
                             df.format(ev.dataAtendimento),
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
-                          ev.finalizado
-                              ? const Chip(
-                                  avatar: Icon(Icons.lock, size: 16),
-                                  label: Text('Finalizada'),
-                                  visualDensity: VisualDensity.compact,
-                                )
-                              : TextButton.icon(
-                                  onPressed: () => ref
-                                      .read(prontuarioControllerProvider)
-                                      .finalizarEvolucao(ev.id),
-                                  icon: const Icon(
-                                    Icons.check_circle_outline,
-                                    size: 18,
-                                  ),
-                                  label: const Text('Finalizar'),
-                                ),
+                          if (ev.finalizado)
+                            const Chip(
+                              avatar: Icon(Icons.lock, size: 16),
+                              label: Text('Finalizada'),
+                              visualDensity: VisualDensity.compact,
+                            ),
                         ],
                       ),
                       const SizedBox(height: 8),
                       Text(ev.descricaoClinica),
+                      if (temAssinatura) ...[
+                        const SizedBox(height: 12),
+                        _PreviewAssinaturaEvolucao(
+                          storagePath: ev.assinaturaPacienteUrl!,
+                        ),
+                      ],
+                      if (!ev.finalizado) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => _assinarEvolucaoExistente(
+                                context,
+                                ref,
+                                ev.id,
+                              ),
+                              icon: const Icon(Icons.draw_outlined, size: 18),
+                              label: Text(
+                                temAssinatura ? 'Reassinar' : 'Assinar',
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () async {
+                                try {
+                                  await ref
+                                      .read(prontuarioControllerProvider)
+                                      .finalizarEvolucao(ev.id);
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Erro ao finalizar evolução: $e',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.check_circle_outline,
+                                size: 18,
+                              ),
+                              label: const Text('Finalizar'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -390,6 +606,60 @@ class _AbaEvolucoes extends ConsumerWidget {
         icon: const Icon(Icons.note_add),
         label: const Text('Evolução'),
       ),
+    );
+  }
+}
+
+class _PreviewAssinaturaEvolucao extends ConsumerWidget {
+  final String storagePath;
+
+  const _PreviewAssinaturaEvolucao({required this.storagePath});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bytesAsync = ref.watch(assinaturaBytesProvider(storagePath));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: 56,
+          width: 190,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: bytesAsync.when(
+            loading: () => const Center(
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+            error: (_, __) => const Center(
+              child: Text('Erro ao carregar', style: TextStyle(fontSize: 10)),
+            ),
+            data: (bytes) => (bytes != null && bytes.isNotEmpty)
+                ? Image.memory(bytes, fit: BoxFit.contain)
+                : const Center(
+                    child: Text(
+                      'Sincronize para ver',
+                      style: TextStyle(fontSize: 10),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Assinatura do paciente / responsável',
+          style: Theme.of(context).textTheme.labelSmall,
+        ),
+      ],
     );
   }
 }

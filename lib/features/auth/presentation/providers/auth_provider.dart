@@ -4,6 +4,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
 
+import 'dart:typed_data';
+
+import 'package:homecare_app/core/storage/assinatura_storage_service.dart';
+
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
   return Supabase.instance.client;
 });
@@ -26,6 +30,20 @@ final authControllerProvider = Provider<AuthController>((ref) {
     ref.watch(supabaseClientProvider),
     ref.watch(appDatabaseProvider),
   );
+});
+
+final assinaturaStorageServiceProvider = Provider<AssinaturaStorageService>((
+  ref,
+) {
+  return AssinaturaStorageService(supabase: ref.watch(supabaseClientProvider));
+});
+
+final assinaturaBytesProvider = FutureProvider.family<Uint8List?, String?>((
+  ref,
+  storagePath,
+) async {
+  if (storagePath == null || storagePath.trim().isEmpty) return null;
+  return ref.watch(assinaturaStorageServiceProvider).carregarBytes(storagePath);
 });
 
 /// Fonte única de sincronização da tabela `profissionais` (usada no login e no SyncEngine)
@@ -149,6 +167,9 @@ Future<void> _pushProfissional({
   required Profissionai local,
   required User user,
 }) async {
+  final storage = AssinaturaStorageService(supabase: supabase);
+  await storage.garantirUploadLocal(local.assinaturaUrl);
+
   final payload = <String, dynamic>{
     'id': user.id,
     'nome_completo': local.nomeCompleto,
@@ -158,13 +179,11 @@ Future<void> _pushProfissional({
     'conselho_numero': local.conselhoNumero,
     'cpf': local.cpf,
     'endereco_completo': local.enderecoCompleto,
+    'assinatura_url': local.assinaturaUrl,
     'updated_at': local.updatedAt.toUtc().toIso8601String(),
     'deleted_at': local.deletedAt?.toUtc().toIso8601String(),
   };
 
-  if (local.assinaturaUrl != null) {
-    payload['assinatura_url'] = local.assinaturaUrl;
-  }
   if (local.logoUrl != null) {
     payload['logo_url'] = local.logoUrl;
   }

@@ -7,6 +7,7 @@ import 'package:homecare_app/features/financeiro/presentation/providers/financei
 import 'package:homecare_app/features/pacientes/presentation/providers/pacientes_provider.dart';
 import 'package:homecare_app/features/perfil/presentation/providers/perfil_provider.dart';
 import 'package:homecare_app/features/relatorios/data/recibo_pdf_service.dart';
+import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 
 class FinanceiroPage extends ConsumerWidget {
   const FinanceiroPage({super.key});
@@ -453,17 +454,42 @@ class FinanceiroPage extends ConsumerWidget {
                                       tooltip: 'Emitir Recibo PDF',
                                       icon: const Icon(Icons.receipt_long),
                                       onPressed: () async {
-                                        final profissional = await ref.read(
-                                          perfilProfissionalProvider.future,
-                                        );
-                                        await ReciboPdfService.emitirRecibo(
-                                          pagamento: pag,
-                                          paciente: pac,
-                                          profissional: profissional,
-                                        );
-                                        await ref
-                                            .read(financeiroControllerProvider)
-                                            .marcarReciboGerado(pag.id);
+                                        try {
+                                          final profissional = await ref.read(
+                                            perfilProfissionalProvider.future,
+                                          );
+                                          final assinaturaBytes = await ref
+                                              .read(
+                                                assinaturaStorageServiceProvider,
+                                              )
+                                              .carregarBytes(
+                                                profissional?.assinaturaUrl,
+                                              );
+                                          await ReciboPdfService.emitirRecibo(
+                                            pagamento: pag,
+                                            paciente: pac,
+                                            profissional: profissional,
+                                            assinaturaProfissionalBytes:
+                                                assinaturaBytes,
+                                          );
+                                          await ref
+                                              .read(
+                                                financeiroControllerProvider,
+                                              )
+                                              .marcarReciboGerado(pag.id);
+                                        } catch (e) {
+                                          if (context.mounted) {
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Erro ao emitir recibo: $e',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        }
                                       },
                                     ),
                                 ],

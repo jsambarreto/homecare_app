@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:homecare_app/core/widgets/assinatura_pad.dart';
 import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:homecare_app/features/perfil/presentation/providers/perfil_provider.dart';
 
@@ -22,6 +23,7 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
 
   bool _inicializado = false;
   bool _salvando = false;
+  bool _salvandoAssinatura = false;
 
   @override
   void dispose() {
@@ -32,6 +34,13 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
     _cpfCtrl.dispose();
     _enderecoCtrl.dispose();
     super.dispose();
+  }
+
+  String _mensagemResultado(ResultadoSalvarPerfil r, String acaoOk) {
+    if (r.erroSync != null) {
+      return 'Salvo localmente, mas falhou ao sincronizar: ${r.erroSync}';
+    }
+    return r.sincronizado ? acaoOk : 'Salvo localmente (pendente de envio).';
   }
 
   Future<void> _salvar() async {
@@ -50,13 +59,16 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
             enderecoCompleto: _enderecoCtrl.text,
           );
       if (mounted) {
-        final msg = resultado.erroSync != null
-            ? 'Salvo localmente, mas falhou ao sincronizar: ${resultado.erroSync}'
-            : resultado.sincronizado
-            ? 'Perfil atualizado e sincronizado.'
-            : 'Perfil salvo localmente.';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(msg)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _mensagemResultado(
+                resultado,
+                'Perfil atualizado e sincronizado.',
+              ),
+            ),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -65,6 +77,68 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
       }
     } finally {
       if (mounted) setState(() => _salvando = false);
+    }
+  }
+
+  Future<void> _capturarAssinatura() async {
+    final bytes = await capturarAssinaturaDialog(
+      context,
+      titulo: 'Assinatura do Profissional',
+      subtitulo: 'Será exibida nos recibos e prontuários em PDF.',
+    );
+    if (bytes == null || !mounted) return;
+
+    setState(() => _salvandoAssinatura = true);
+    try {
+      final resultado = await ref
+          .read(perfilControllerProvider)
+          .salvarAssinaturaProfissional(bytes);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _mensagemResultado(
+                resultado,
+                'Assinatura salva e enviada para a nuvem.',
+              ),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao salvar assinatura: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _salvandoAssinatura = false);
+    }
+  }
+
+  Future<void> _removerAssinatura() async {
+    setState(() => _salvandoAssinatura = true);
+    try {
+      final resultado = await ref
+          .read(perfilControllerProvider)
+          .removerAssinaturaProfissional();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _mensagemResultado(resultado, 'Assinatura removida.'),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao remover assinatura: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _salvandoAssinatura = false);
     }
   }
 
@@ -223,7 +297,14 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
                             : const Icon(Icons.save),
                         label: const Text('Salvar Dados'),
                       ),
-                      const SizedBox(height: 32),
+                      const SizedBox(height: 24),
+                      _AssinaturaProfissionalCard(
+                        storagePath: perfil?.assinaturaUrl,
+                        ocupado: _salvandoAssinatura,
+                        onCapturar: perfil == null ? null : _capturarAssinatura,
+                        onRemover: _removerAssinatura,
+                      ),
+                      const SizedBox(height: 28),
                       const Divider(),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
@@ -241,6 +322,125 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _AssinaturaProfissionalCard extends ConsumerWidget {
+  final String? storagePath;
+  final bool ocupado;
+  final VoidCallback? onCapturar;
+  final VoidCallback onRemover;
+
+  const _AssinaturaProfissionalCard({
+    required this.storagePath,
+    required this.ocupado,
+    required this.onCapturar,
+    required this.onRemover,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final temCaminho = storagePath != null && storagePath!.trim().isNotEmpty;
+    final bytesAsync = temCaminho
+        ? ref.watch(assinaturaBytesProvider(storagePath))
+        : null;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.draw_outlined, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  'Assinatura do Profissional',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Usada automaticamente nos recibos e prontuários gerados em PDF.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            if (temCaminho && bytesAsync != null)
+              Container(
+                height: 110,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: bytesAsync.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (_, __) => const Center(
+                    child: Text('Não foi possível carregar a assinatura.'),
+                  ),
+                  data: (bytes) => (bytes != null && bytes.isNotEmpty)
+                      ? Image.memory(bytes, fit: BoxFit.contain)
+                      : const Center(
+                          child: Text(
+                            'Assinatura indisponível offline.\nSincronize quando houver internet.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                ),
+              )
+            else
+              Container(
+                height: 76,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'Nenhuma assinatura cadastrada.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                if (temCaminho)
+                  TextButton.icon(
+                    onPressed: ocupado ? null : onRemover,
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Remover'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: (ocupado || onCapturar == null)
+                      ? null
+                      : onCapturar,
+                  icon: ocupado
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.draw, size: 18),
+                  label: Text(
+                    temCaminho ? 'Refazer assinatura' : 'Assinar agora',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
