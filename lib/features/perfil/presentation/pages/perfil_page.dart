@@ -139,6 +139,33 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
   }
 
   Future<void> _removerAssinatura() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover assinatura'),
+        content: const Text(
+          'Deseja remover sua assinatura salva? '
+          'Novos recibos e prontuários sairão sem imagem de assinatura até você assinar novamente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) return;
+
     setState(() => _salvandoAssinatura = true);
     try {
       final resultado = await ref

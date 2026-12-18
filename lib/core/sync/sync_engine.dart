@@ -1,13 +1,13 @@
 import 'dart:convert';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
-import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:homecare_app/core/storage/assinatura_storage_service.dart';
+import 'package:homecare_app/core/utils/rede_utils.dart';
+import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
 
 final syncEmAndamentoProvider = StateProvider<bool>((ref) => false);
 
@@ -15,19 +15,16 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
   return SyncEngine(
     db: ref.watch(appDatabaseProvider),
     supabase: ref.watch(supabaseClientProvider),
+    storage: ref.watch(assinaturaStorageServiceProvider),
   );
 });
 
 class SyncEngine {
   final AppDatabase db;
   final SupabaseClient supabase;
+  final AssinaturaStorageService? storage;
 
-  SyncEngine({required this.db, required this.supabase});
-
-  Future<bool> _temInternet() async {
-    final result = await Connectivity().checkConnectivity();
-    return !result.contains(ConnectivityResult.none);
-  }
+  SyncEngine({required this.db, required this.supabase, this.storage});
 
   /// Sincroniza todas as tabelas respeitando a ordem das chaves estrangeiras.
   /// TODO: incluir `pacotes_financeiros` (antes de agendamentos/pagamentos) e
@@ -35,12 +32,19 @@ class SyncEngine {
   Future<void> sincronizarTudo() async {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Usuário não autenticado.');
-    if (!await _temInternet()) throw Exception('Sem conexão com a internet.');
+    if (!await temConexaoRede()) {
+      throw Exception('Sem conexão com a internet.');
+    }
 
     final profId = user.id;
 
     // 0. Profissional primeiro (satisfaz FK com PRAGMA foreign_keys = ON)
-    await sincronizarPerfilProfissional(db: db, supabase: supabase, user: user);
+    await sincronizarPerfilProfissional(
+      db: db,
+      supabase: supabase,
+      user: user,
+      storage: storage,
+    );
 
     // 1. Pacientes (base para todas as demais tabelas)
     await _syncPacientes(profId);
@@ -338,10 +342,10 @@ class SyncEngine {
             ))
             .get();
 
-    final storage = AssinaturaStorageService(supabase: supabase);
+    final service = storage ?? AssinaturaStorageService(supabase: supabase);
 
     for (final e in pendentes) {
-      await storage.garantirUploadLocal(e.assinaturaPacienteUrl);
+      await service.garantirUploadLocal(e.assinaturaPacienteUrl);
 
       await supabase.from('evolucoes').upsert({
         'id': e.id,

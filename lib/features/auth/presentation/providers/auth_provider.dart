@@ -1,11 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
-
-import 'dart:typed_data';
-
 import 'package:homecare_app/core/storage/assinatura_storage_service.dart';
 
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
@@ -25,13 +24,6 @@ final profissionalAtualIdProvider = Provider<String>((ref) {
   return user?.id ?? kProfissionalLocalId;
 });
 
-final authControllerProvider = Provider<AuthController>((ref) {
-  return AuthController(
-    ref.watch(supabaseClientProvider),
-    ref.watch(appDatabaseProvider),
-  );
-});
-
 final assinaturaStorageServiceProvider = Provider<AssinaturaStorageService>((
   ref,
 ) {
@@ -46,11 +38,20 @@ final assinaturaBytesProvider = FutureProvider.family<Uint8List?, String?>((
   return ref.watch(assinaturaStorageServiceProvider).carregarBytes(storagePath);
 });
 
+final authControllerProvider = Provider<AuthController>((ref) {
+  return AuthController(
+    ref.watch(supabaseClientProvider),
+    ref.watch(appDatabaseProvider),
+    storage: ref.watch(assinaturaStorageServiceProvider),
+  );
+});
+
 /// Fonte única de sincronização da tabela `profissionais` (usada no login e no SyncEngine)
 Future<void> sincronizarPerfilProfissional({
   required AppDatabase db,
   required SupabaseClient supabase,
   required User user,
+  AssinaturaStorageService? storage,
 }) async {
   final profId = user.id;
   var local = await (db.select(
@@ -63,6 +64,7 @@ Future<void> sincronizarPerfilProfissional({
       supabase: supabase,
       local: local,
       user: user,
+      storage: storage,
     );
     local = local.copyWith(syncStatus: 'synced');
   }
@@ -123,6 +125,7 @@ Future<void> sincronizarPerfilProfissional({
       supabase: supabase,
       local: local,
       user: user,
+      storage: storage,
     );
     return;
   }
@@ -166,9 +169,10 @@ Future<void> _pushProfissional({
   required SupabaseClient supabase,
   required Profissionai local,
   required User user,
+  AssinaturaStorageService? storage,
 }) async {
-  final storage = AssinaturaStorageService(supabase: supabase);
-  await storage.garantirUploadLocal(local.assinaturaUrl);
+  final service = storage ?? AssinaturaStorageService(supabase: supabase);
+  await service.garantirUploadLocal(local.assinaturaUrl);
 
   final payload = <String, dynamic>{
     'id': user.id,
@@ -197,8 +201,10 @@ Future<void> _pushProfissional({
 class AuthController {
   final SupabaseClient _supabase;
   final AppDatabase _db;
+  final AssinaturaStorageService? _storage;
 
-  AuthController(this._supabase, this._db);
+  AuthController(this._supabase, this._db, {AssinaturaStorageService? storage})
+    : _storage = storage;
 
   Future<void> entrar(String email, String password) async {
     final res = await _supabase.auth.signInWithPassword(
@@ -211,6 +217,7 @@ class AuthController {
           db: _db,
           supabase: _supabase,
           user: res.user!,
+          storage: _storage,
         );
       } catch (_) {
         // Caso falhe rede/RLS agora, o SyncEngine tentará novamente logo após o login.

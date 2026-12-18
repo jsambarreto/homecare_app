@@ -43,51 +43,10 @@ class PacienteDetalhePage extends ConsumerWidget {
             appBar: AppBar(
               title: Text(paciente.nomeCompleto),
               actions: [
-                IconButton(
-                  tooltip: 'Gerar Prontuário em PDF',
-                  icon: const Icon(Icons.picture_as_pdf),
-                  onPressed: () async {
-                    try {
-                      final profissional = await ref.read(
-                        perfilProfissionalProvider.future,
-                      );
-                      final storage = ref.read(
-                        assinaturaStorageServiceProvider,
-                      );
-                      final assinaturaProfBytes = await storage.carregarBytes(
-                        profissional?.assinaturaUrl,
-                      );
-
-                      final evolucoes = evolucoesAsync.valueOrNull ?? [];
-                      final assinaturasPacientes = <String, Uint8List>{};
-                      for (final ev in evolucoes) {
-                        final path = ev.assinaturaPacienteUrl;
-                        if (path != null && path.trim().isNotEmpty) {
-                          final bytes = await storage.carregarBytes(path);
-                          if (bytes != null && bytes.isNotEmpty) {
-                            assinaturasPacientes[ev.id] = bytes;
-                          }
-                        }
-                      }
-
-                      await ProntuarioPdfService.visualizarProntuario(
-                        paciente: paciente,
-                        anamneses: anamnesesAsync.valueOrNull ?? [],
-                        evolucoes: evolucoes,
-                        profissional: profissional,
-                        assinaturaProfissionalBytes: assinaturaProfBytes,
-                        assinaturasPacientesPorEvolucao: assinaturasPacientes,
-                      );
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Erro ao gerar prontuário PDF: $e'),
-                          ),
-                        );
-                      }
-                    }
-                  },
+                _GerarProntuarioPdfButton(
+                  paciente: paciente,
+                  anamneses: anamnesesAsync.valueOrNull ?? [],
+                  evolucoes: evolucoesAsync.valueOrNull ?? [],
                 ),
               ],
               bottom: const TabBar(
@@ -112,6 +71,99 @@ class PacienteDetalhePage extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _GerarProntuarioPdfButton extends ConsumerStatefulWidget {
+  final Paciente paciente;
+  final List<Anamnese> anamneses;
+  final List<Evolucoe> evolucoes;
+
+  const _GerarProntuarioPdfButton({
+    required this.paciente,
+    required this.anamneses,
+    required this.evolucoes,
+  });
+
+  @override
+  ConsumerState<_GerarProntuarioPdfButton> createState() =>
+      _GerarProntuarioPdfButtonState();
+}
+
+class _GerarProntuarioPdfButtonState
+    extends ConsumerState<_GerarProntuarioPdfButton> {
+  bool _gerando = false;
+
+  Future<void> _gerarPdf() async {
+    if (_gerando) return;
+    setState(() => _gerando = true);
+
+    try {
+      final profissional = await ref.read(perfilProfissionalProvider.future);
+      final storage = ref.read(assinaturaStorageServiceProvider);
+
+      final profPath = profissional?.assinaturaUrl?.trim();
+      final caminhosUnicos = <String>{
+        if (profPath != null && profPath.isNotEmpty) profPath,
+        for (final ev in widget.evolucoes)
+          if (ev.assinaturaPacienteUrl != null &&
+              ev.assinaturaPacienteUrl!.trim().isNotEmpty)
+            ev.assinaturaPacienteUrl!.trim(),
+      };
+
+      final entradas = await Future.wait(
+        caminhosUnicos.map(
+          (path) async => MapEntry(path, await storage.carregarBytes(path)),
+        ),
+      );
+
+      final bytesPorCaminho = <String, Uint8List>{
+        for (final e in entradas)
+          if (e.value != null && e.value!.isNotEmpty) e.key: e.value!,
+      };
+
+      final assinaturasPacientes = <String, Uint8List>{};
+      for (final ev in widget.evolucoes) {
+        final path = ev.assinaturaPacienteUrl?.trim();
+        if (path != null && bytesPorCaminho.containsKey(path)) {
+          assinaturasPacientes[ev.id] = bytesPorCaminho[path]!;
+        }
+      }
+
+      await ProntuarioPdfService.visualizarProntuario(
+        paciente: widget.paciente,
+        anamneses: widget.anamneses,
+        evolucoes: widget.evolucoes,
+        profissional: profissional,
+        assinaturaProfissionalBytes: profPath != null
+            ? bytesPorCaminho[profPath]
+            : null,
+        assinaturasPacientesPorEvolucao: assinaturasPacientes,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao gerar prontuário PDF: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _gerando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: _gerando ? 'Gerando PDF...' : 'Gerar Prontuário em PDF',
+      icon: _gerando
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.picture_as_pdf),
+      onPressed: _gerando ? null : _gerarPdf,
     );
   }
 }

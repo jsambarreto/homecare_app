@@ -56,6 +56,14 @@ class _AssinaturaDialogState extends State<_AssinaturaDialog> {
     });
   }
 
+  void _onTapUp(TapUpDetails details) {
+    if (_canvasSize == Size.zero) return;
+    setState(() {
+      _tracos.add([_limitar(details.localPosition)]);
+      _versao++;
+    });
+  }
+
   void _desfazer() {
     if (_tracos.isEmpty) return;
     setState(() {
@@ -184,6 +192,7 @@ class _AssinaturaDialogState extends State<_AssinaturaDialog> {
                           Positioned.fill(
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
+                              onTapUp: _exportando ? null : _onTapUp,
                               onPanStart: _exportando ? null : _onPanStart,
                               onPanUpdate: _exportando ? null : _onPanUpdate,
                               child: DecoratedBox(
