@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -203,8 +201,7 @@ class AuthController {
   final AppDatabase _db;
   final AssinaturaStorageService? _storage;
 
-  AuthController(this._supabase, this._db, {AssinaturaStorageService? storage})
-    : _storage = storage;
+  AuthController(this._supabase, this._db, {this._storage});
 
   Future<void> entrar(String email, String password) async {
     final res = await _supabase.auth.signInWithPassword(
