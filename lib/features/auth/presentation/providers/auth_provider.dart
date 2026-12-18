@@ -28,6 +28,153 @@ final authControllerProvider = Provider<AuthController>((ref) {
   );
 });
 
+/// Fonte única de sincronização da tabela `profissionais` (usada no login e no SyncEngine)
+Future<void> sincronizarPerfilProfissional({
+  required AppDatabase db,
+  required SupabaseClient supabase,
+  required User user,
+}) async {
+  final profId = user.id;
+  var local = await (db.select(
+    db.profissionais,
+  )..where((t) => t.id.equals(profId))).getSingleOrNull();
+
+  if (local != null && local.syncStatus == 'pending') {
+    await _pushProfissional(
+      db: db,
+      supabase: supabase,
+      local: local,
+      user: user,
+    );
+    local = local.copyWith(syncStatus: 'synced');
+  }
+
+  final remoto = await supabase
+      .from('profissionais')
+      .select()
+      .eq('id', profId)
+      .maybeSingle();
+
+  if (remoto != null) {
+    final remotoUpdatedAt = remoto['updated_at'] != null
+        ? DateTime.tryParse(remoto['updated_at'].toString())?.toLocal()
+        : null;
+
+    final deveAplicar =
+        local == null ||
+        (remotoUpdatedAt != null &&
+            remotoUpdatedAt.toUtc().isAfter(local.updatedAt.toUtc()));
+
+    if (deveAplicar) {
+      await db
+          .into(db.profissionais)
+          .insertOnConflictUpdate(
+            ProfissionaisCompanion(
+              id: Value(remoto['id'] as String),
+              nomeCompleto: Value(remoto['nome_completo'] as String),
+              email: Value(remoto['email'] as String),
+              especialidade: Value(remoto['especialidade'] as String),
+              conselhoTipo: Value(remoto['conselho_tipo'] as String?),
+              conselhoNumero: Value(remoto['conselho_numero'] as String?),
+              cpf: Value(remoto['cpf'] as String?),
+              enderecoCompleto: Value(remoto['endereco_completo'] as String?),
+              assinaturaUrl: remoto.containsKey('assinatura_url')
+                  ? Value(remoto['assinatura_url'] as String?)
+                  : const Value.absent(),
+              logoUrl: remoto.containsKey('logo_url')
+                  ? Value(remoto['logo_url'] as String?)
+                  : const Value.absent(),
+              updatedAt: Value(remotoUpdatedAt ?? DateTime.now()),
+              deletedAt: Value(
+                remoto['deleted_at'] != null
+                    ? DateTime.tryParse(remoto['deleted_at'].toString())
+                          ?.toLocal()
+                    : null,
+              ),
+              syncStatus: const Value('synced'),
+            ),
+          );
+    }
+    return;
+  }
+
+  // Registro ainda ausente no Supabase (ex.: primeiro login pós-confirmação de e-mail)
+  if (local != null) {
+    await _pushProfissional(
+      db: db,
+      supabase: supabase,
+      local: local,
+      user: user,
+    );
+    return;
+  }
+
+  final meta = user.userMetadata ?? const <String, dynamic>{};
+  final email = user.email ?? '';
+  final nomeMeta = (meta['nome_completo'] as String?)?.trim();
+  final espMeta = (meta['especialidade'] as String?)?.trim();
+  final nome = (nomeMeta != null && nomeMeta.isNotEmpty)
+      ? nomeMeta
+      : (email.contains('@') ? email.split('@').first : 'Profissional');
+  final esp = (espMeta != null && espMeta.isNotEmpty)
+      ? espMeta
+      : 'Fisioterapia';
+  final agora = DateTime.now();
+
+  await supabase.from('profissionais').upsert({
+    'id': profId,
+    'nome_completo': nome,
+    'email': email,
+    'especialidade': esp,
+    'updated_at': agora.toUtc().toIso8601String(),
+  }, onConflict: 'id');
+
+  await db
+      .into(db.profissionais)
+      .insertOnConflictUpdate(
+        ProfissionaisCompanion(
+          id: Value(profId),
+          nomeCompleto: Value(nome),
+          email: Value(email),
+          especialidade: Value(esp),
+          updatedAt: Value(agora),
+          syncStatus: const Value('synced'),
+        ),
+      );
+}
+
+Future<void> _pushProfissional({
+  required AppDatabase db,
+  required SupabaseClient supabase,
+  required Profissionai local,
+  required User user,
+}) async {
+  final payload = <String, dynamic>{
+    'id': user.id,
+    'nome_completo': local.nomeCompleto,
+    'email': local.email.isNotEmpty ? local.email : (user.email ?? ''),
+    'especialidade': local.especialidade,
+    'conselho_tipo': local.conselhoTipo,
+    'conselho_numero': local.conselhoNumero,
+    'cpf': local.cpf,
+    'endereco_completo': local.enderecoCompleto,
+    'updated_at': local.updatedAt.toUtc().toIso8601String(),
+    'deleted_at': local.deletedAt?.toUtc().toIso8601String(),
+  };
+
+  if (local.assinaturaUrl != null) {
+    payload['assinatura_url'] = local.assinaturaUrl;
+  }
+  if (local.logoUrl != null) {
+    payload['logo_url'] = local.logoUrl;
+  }
+
+  await supabase.from('profissionais').upsert(payload, onConflict: 'id');
+
+  await (db.update(db.profissionais)..where((t) => t.id.equals(local.id)))
+      .write(const ProfissionaisCompanion(syncStatus: Value('synced')));
+}
+
 class AuthController {
   final SupabaseClient _supabase;
   final AppDatabase _db;
@@ -41,16 +188,18 @@ class AuthController {
     );
     if (res.user != null) {
       try {
-        await _garantirPerfilLocal(res.user!);
+        await sincronizarPerfilProfissional(
+          db: _db,
+          supabase: _supabase,
+          user: res.user!,
+        );
       } catch (_) {
-        // Caso haja falha de rede/RLS ao puxar o perfil agora,
-        // o SyncEngine tentará novamente logo após o login.
+        // Caso falhe rede/RLS agora, o SyncEngine tentará novamente logo após o login.
       }
     }
   }
 
-  /// Retorna `true` se o usuário já entrou autenticado (sem confirmação de e-mail pendente)
-  /// e `false` se o Supabase aguardará confirmação de e-mail antes de criar a sessão.
+  /// Retorna `true` se já entrou autenticado e `false` se aguarda confirmação de e-mail.
   Future<bool> cadastrar({
     required String nomeCompleto,
     required String especialidade,
@@ -69,8 +218,6 @@ class AuthController {
     final user = res.user;
     if (user == null) throw Exception('Não foi possível criar a conta.');
 
-    // Sem sessão ativa (confirmação de e-mail ligada), o upsert falharia por RLS.
-    // No primeiro login após confirmar, _garantirPerfilLocal / SyncEngine criarão o registro.
     if (res.session == null) {
       return false;
     }
@@ -103,92 +250,5 @@ class AuthController {
 
   Future<void> sair() async {
     await _supabase.auth.signOut();
-  }
-
-  Future<void> _garantirPerfilLocal(User user) async {
-    final data = await _supabase
-        .from('profissionais')
-        .select()
-        .eq('id', user.id)
-        .maybeSingle();
-
-    final local = await (_db.select(
-      _db.profissionais,
-    )..where((t) => t.id.equals(user.id))).getSingleOrNull();
-
-    if (data != null) {
-      final remotoUpdatedAt = data['updated_at'] != null
-          ? DateTime.tryParse(data['updated_at'].toString())?.toLocal()
-          : null;
-
-      if (local != null &&
-          local.syncStatus == 'pending' &&
-          (remotoUpdatedAt == null ||
-              !remotoUpdatedAt.toUtc().isAfter(local.updatedAt.toUtc()))) {
-        return;
-      }
-
-      await _db
-          .into(_db.profissionais)
-          .insertOnConflictUpdate(
-            ProfissionaisCompanion(
-              id: Value(data['id'] as String),
-              nomeCompleto: Value(data['nome_completo'] as String),
-              email: Value(data['email'] as String),
-              especialidade: Value(data['especialidade'] as String),
-              conselhoTipo: Value(data['conselho_tipo'] as String?),
-              conselhoNumero: Value(data['conselho_numero'] as String?),
-              cpf: Value(data['cpf'] as String?),
-              enderecoCompleto: Value(data['endereco_completo'] as String?),
-              assinaturaUrl: Value(data['assinatura_url'] as String?),
-              logoUrl: Value(data['logo_url'] as String?),
-              updatedAt: Value(remotoUpdatedAt ?? DateTime.now()),
-              deletedAt: Value(
-                data['deleted_at'] != null
-                    ? DateTime.tryParse(data['deleted_at'].toString())
-                          ?.toLocal()
-                    : null,
-              ),
-              syncStatus: const Value('synced'),
-            ),
-          );
-      return;
-    }
-
-    // Primeiro login após confirmação de e-mail (registro ainda não criado na tabela)
-    if (local != null) return;
-
-    final meta = user.userMetadata ?? const <String, dynamic>{};
-    final email = user.email ?? '';
-    final nomeMeta = (meta['nome_completo'] as String?)?.trim();
-    final espMeta = (meta['especialidade'] as String?)?.trim();
-    final nome = (nomeMeta != null && nomeMeta.isNotEmpty)
-        ? nomeMeta
-        : (email.contains('@') ? email.split('@').first : 'Profissional');
-    final esp = (espMeta != null && espMeta.isNotEmpty)
-        ? espMeta
-        : 'Fisioterapia';
-    final agora = DateTime.now();
-
-    await _supabase.from('profissionais').upsert({
-      'id': user.id,
-      'nome_completo': nome,
-      'email': email,
-      'especialidade': esp,
-      'updated_at': agora.toUtc().toIso8601String(),
-    }, onConflict: 'id');
-
-    await _db
-        .into(_db.profissionais)
-        .insertOnConflictUpdate(
-          ProfissionaisCompanion(
-            id: Value(user.id),
-            nomeCompleto: Value(nome),
-            email: Value(email),
-            especialidade: Value(esp),
-            updatedAt: Value(agora),
-            syncStatus: const Value('synced'),
-          ),
-        );
   }
 }

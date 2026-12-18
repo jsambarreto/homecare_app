@@ -10,17 +10,26 @@ final pacientePorIdProvider = StreamProvider.family<Paciente?, String>((
   pacienteId,
 ) {
   final db = ref.watch(appDatabaseProvider);
-  return (db.select(
-    db.pacientes,
-  )..where((p) => p.id.equals(pacienteId))).watchSingleOrNull();
+  final profId = ref.watch(profissionalAtualIdProvider);
+  return (db.select(db.pacientes)..where(
+        (p) =>
+            p.id.equals(pacienteId) &
+            p.profissionalId.equals(profId) &
+            p.deletedAt.isNull(),
+      ))
+      .watchSingleOrNull();
 });
 
 final anamnesesDoPacienteProvider =
     StreamProvider.family<List<Anamnese>, String>((ref, pacienteId) {
       final db = ref.watch(appDatabaseProvider);
+      final profId = ref.watch(profissionalAtualIdProvider);
       return (db.select(db.anamneses)
             ..where(
-              (a) => a.pacienteId.equals(pacienteId) & a.deletedAt.isNull(),
+              (a) =>
+                  a.pacienteId.equals(pacienteId) &
+                  a.profissionalId.equals(profId) &
+                  a.deletedAt.isNull(),
             )
             ..orderBy([(a) => OrderingTerm.desc(a.dataAvaliacao)]))
           .watch();
@@ -29,9 +38,13 @@ final anamnesesDoPacienteProvider =
 final evolucoesDoPacienteProvider =
     StreamProvider.family<List<Evolucoe>, String>((ref, pacienteId) {
       final db = ref.watch(appDatabaseProvider);
+      final profId = ref.watch(profissionalAtualIdProvider);
       return (db.select(db.evolucoes)
             ..where(
-              (e) => e.pacienteId.equals(pacienteId) & e.deletedAt.isNull(),
+              (e) =>
+                  e.pacienteId.equals(pacienteId) &
+                  e.profissionalId.equals(profId) &
+                  e.deletedAt.isNull(),
             )
             ..orderBy([(e) => OrderingTerm.desc(e.dataAtendimento)]))
           .watch();
@@ -90,15 +103,19 @@ class ProntuarioController {
   }
 
   Future<void> finalizarEvolucao(String evolucaoId) async {
-    await (db.update(
-      db.evolucoes,
-    )..where((e) => e.id.equals(evolucaoId))).write(
-      EvolucoesCompanion(
-        finalizado: const Value(true),
-        updatedAt: Value(DateTime.now()),
-        syncStatus: const Value('pending'),
-      ),
-    );
+    await (db.update(db.evolucoes)..where(
+          (e) =>
+              e.id.equals(evolucaoId) &
+              e.profissionalId.equals(profId) &
+              e.deletedAt.isNull(),
+        ))
+        .write(
+          EvolucoesCompanion(
+            finalizado: const Value(true),
+            updatedAt: Value(DateTime.now()),
+            syncStatus: const Value('pending'),
+          ),
+        );
   }
 
   String? _nullIfEmpty(String? text) {

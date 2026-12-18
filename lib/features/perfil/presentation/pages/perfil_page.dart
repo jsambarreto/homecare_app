@@ -39,7 +39,7 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
     setState(() => _salvando = true);
 
     try {
-      await ref
+      final resultado = await ref
           .read(perfilControllerProvider)
           .salvarPerfil(
             nomeCompleto: _nomeCtrl.text,
@@ -50,9 +50,13 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
             enderecoCompleto: _enderecoCtrl.text,
           );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Perfil atualizado com sucesso.')),
-        );
+        final msg = resultado.erroSync != null
+            ? 'Salvo localmente, mas falhou ao sincronizar: ${resultado.erroSync}'
+            : resultado.sincronizado
+            ? 'Perfil atualizado e sincronizado.'
+            : 'Perfil salvo localmente.';
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(msg)));
       }
     } catch (e) {
       if (mounted) {

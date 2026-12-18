@@ -38,6 +38,13 @@ class DadosProfissional {
   }
 }
 
+class ResultadoSalvarPerfil {
+  final bool sincronizado;
+  final String? erroSync;
+
+  const ResultadoSalvarPerfil({required this.sincronizado, this.erroSync});
+}
+
 final perfilProfissionalProvider = StreamProvider<DadosProfissional?>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final profId = ref.watch(profissionalAtualIdProvider);
@@ -83,7 +90,7 @@ class PerfilController {
     return (t == null || t.isEmpty) ? null : t;
   }
 
-  Future<void> salvarPerfil({
+  Future<ResultadoSalvarPerfil> salvarPerfil({
     required String nomeCompleto,
     required String especialidade,
     String? conselhoTipo,
@@ -92,51 +99,69 @@ class PerfilController {
     String? enderecoCompleto,
   }) async {
     final user = supabase.auth.currentUser;
-    final email = user?.email ?? '';
+    final existente = await (db.select(
+      db.profissionais,
+    )..where((t) => t.id.equals(profId))).getSingleOrNull();
 
+    final emailUser = user?.email?.trim();
+    final emailLocal = existente?.email.trim();
+    final email = (emailUser != null && emailUser.isNotEmpty)
+        ? emailUser
+        : (emailLocal != null && emailLocal.isNotEmpty)
+        ? emailLocal
+        : '$profId@local.homecare';
+
+    final nomeFinal = nomeCompleto.trim();
+    final espFinal = especialidade.trim();
     final tipoFinal = _limpar(conselhoTipo);
     final numeroFinal = _limpar(conselhoNumero);
     final cpfFinal = _limpar(cpf);
     final enderecoFinal = _limpar(enderecoCompleto);
+    final agora = DateTime.now();
 
-    // 1. Salva localmente no Drift
+    // 1. Salva localmente no Drift (preserva assinaturaUrl/logoUrl via Value.absent)
     await db
         .into(db.profissionais)
         .insertOnConflictUpdate(
           ProfissionaisCompanion.insert(
             id: profId,
-            nomeCompleto: nomeCompleto.trim(),
+            nomeCompleto: nomeFinal,
             email: email,
-            especialidade: especialidade.trim(),
+            especialidade: espFinal,
             conselhoTipo: Value(tipoFinal),
             conselhoNumero: Value(numeroFinal),
             cpf: Value(cpfFinal),
             enderecoCompleto: Value(enderecoFinal),
-            updatedAt: Value(DateTime.now()),
+            updatedAt: Value(agora),
             syncStatus: const Value('pending'),
           ),
         );
 
-    // 2. Envia para o Supabase se online
-    if (user != null) {
-      try {
-        await supabase.from('profissionais').upsert({
-          'id': profId,
-          'nome_completo': nomeCompleto.trim(),
-          'email': email,
-          'especialidade': especialidade.trim(),
-          'conselho_tipo': tipoFinal,
-          'conselho_numero': numeroFinal,
-          'cpf': cpfFinal,
-          'endereco_completo': enderecoFinal,
-          'updated_at': DateTime.now().toIso8601String(),
-        }, onConflict: 'id');
+    // 2. Envia para o Supabase se autenticado
+    if (user == null) {
+      return const ResultadoSalvarPerfil(sincronizado: false);
+    }
 
-        await (db.update(db.profissionais)..where((t) => t.id.equals(profId)))
-            .write(const ProfissionaisCompanion(syncStatus: Value('synced')));
-      } catch (_) {
-        // Mantém 'pending' se estiver offline
-      }
+    try {
+      await supabase.from('profissionais').upsert({
+        'id': profId,
+        'nome_completo': nomeFinal,
+        'email': email,
+        'especialidade': espFinal,
+        'conselho_tipo': tipoFinal,
+        'conselho_numero': numeroFinal,
+        'cpf': cpfFinal,
+        'endereco_completo': enderecoFinal,
+        'updated_at': agora.toUtc().toIso8601String(),
+      }, onConflict: 'id');
+
+      await (db.update(db.profissionais)..where((t) => t.id.equals(profId)))
+          .write(const ProfissionaisCompanion(syncStatus: Value('synced')));
+
+      return const ResultadoSalvarPerfil(sincronizado: true);
+    } catch (e) {
+      // Mantém 'pending' localmente e expõe o motivo para a UI
+      return ResultadoSalvarPerfil(sincronizado: false, erroSync: e.toString());
     }
   }
 }

@@ -1,5 +1,5 @@
 name: homecare_app
-description: "A new Flutter project."
+description: "Aplicativo offline-first para gestão de atendimentos domiciliares (HomeCare)."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -112,7 +112,7 @@ flutter_launcher_icons:
   # Ícone adaptativo (Android 8.0+)
   adaptive_icon_background: "assets/icon/background.png"
   adaptive_icon_foreground: "assets/icon/foreground.png"
-
+  adaptive_icon_foreground_inset: 0
   # Opcional: atualiza também os ícones e cores da versão Web
   web:
     generate: true

@@ -28,7 +28,9 @@ class SyncEngine {
     return !result.contains(ConnectivityResult.none);
   }
 
-  /// Sincroniza todas as tabelas respeitando a ordem das chaves estrangeiras
+  /// Sincroniza todas as tabelas respeitando a ordem das chaves estrangeiras.
+  /// TODO: incluir `pacotes_financeiros` (antes de agendamentos/pagamentos) e
+  /// `anexos_clinicos` (após evoluções) assim que as telas e RLS estiverem ativas.
   Future<void> sincronizarTudo() async {
     final user = supabase.auth.currentUser;
     if (user == null) throw Exception('Usuário não autenticado.');
@@ -36,8 +38,8 @@ class SyncEngine {
 
     final profId = user.id;
 
-    // 0. Profissional primeiro (satisfaz FK das tabelas filhas com PRAGMA foreign_keys = ON)
-    await _syncProfissional(user);
+    // 0. Profissional primeiro (satisfaz FK com PRAGMA foreign_keys = ON)
+    await sincronizarPerfilProfissional(db: db, supabase: supabase, user: user);
 
     // 1. Pacientes (base para todas as demais tabelas)
     await _syncPacientes(profId);
@@ -49,128 +51,6 @@ class SyncEngine {
     await _syncAnamneses(profId);
     await _syncEvolucoes(profId);
     await _syncPagamentos(profId);
-  }
-
-  // ---------------------------------------------------------------------------
-  // 0. PROFISSIONAL
-  // ---------------------------------------------------------------------------
-  Future<void> _syncProfissional(User user) async {
-    final profId = user.id;
-    final local = await (db.select(
-      db.profissionais,
-    )..where((t) => t.id.equals(profId))).getSingleOrNull();
-
-    if (local != null && local.syncStatus == 'pending') {
-      await _pushProfissional(local, user);
-    }
-
-    final remoto = await supabase
-        .from('profissionais')
-        .select()
-        .eq('id', profId)
-        .maybeSingle();
-
-    if (remoto != null) {
-      final remotoUpdatedAt = _parseDateTimeLocal(remoto['updated_at']);
-      final deveAplicar = _deveAplicarRemoto(
-        localExists: local != null,
-        localProfId: local?.id,
-        profId: profId,
-        localSyncStatus: local?.syncStatus,
-        localUpdatedAt: local?.updatedAt,
-        remotoUpdatedAt: remotoUpdatedAt,
-      );
-
-      if (deveAplicar) {
-        await db
-            .into(db.profissionais)
-            .insertOnConflictUpdate(
-              ProfissionaisCompanion(
-                id: Value(remoto['id'] as String),
-                nomeCompleto: Value(remoto['nome_completo'] as String),
-                email: Value(remoto['email'] as String),
-                especialidade: Value(remoto['especialidade'] as String),
-                conselhoTipo: Value(remoto['conselho_tipo'] as String?),
-                conselhoNumero: Value(remoto['conselho_numero'] as String?),
-                cpf: Value(remoto['cpf'] as String?),
-                enderecoCompleto: Value(remoto['endereco_completo'] as String?),
-                assinaturaUrl: Value(remoto['assinatura_url'] as String?),
-                logoUrl: Value(remoto['logo_url'] as String?),
-                updatedAt: Value(remotoUpdatedAt ?? DateTime.now()),
-                deletedAt: Value(_parseDateTimeLocal(remoto['deleted_at'])),
-                syncStatus: const Value('synced'),
-              ),
-            );
-      }
-      return;
-    }
-
-    // Se o registro ainda não existe no Supabase (ex.: cadastro com confirmação de e-mail)
-    if (local != null) {
-      await _pushProfissional(local, user);
-      return;
-    }
-
-    final meta = user.userMetadata ?? const <String, dynamic>{};
-    final email = user.email ?? '';
-    final nomeMeta = (meta['nome_completo'] as String?)?.trim();
-    final espMeta = (meta['especialidade'] as String?)?.trim();
-    final nome = (nomeMeta != null && nomeMeta.isNotEmpty)
-        ? nomeMeta
-        : (email.contains('@') ? email.split('@').first : 'Profissional');
-    final esp = (espMeta != null && espMeta.isNotEmpty)
-        ? espMeta
-        : 'Fisioterapia';
-    final agora = DateTime.now();
-
-    await supabase.from('profissionais').upsert({
-      'id': profId,
-      'nome_completo': nome,
-      'email': email,
-      'especialidade': esp,
-      'updated_at': agora.toUtc().toIso8601String(),
-    }, onConflict: 'id');
-
-    await db
-        .into(db.profissionais)
-        .insertOnConflictUpdate(
-          ProfissionaisCompanion(
-            id: Value(profId),
-            nomeCompleto: Value(nome),
-            email: Value(email),
-            especialidade: Value(esp),
-            updatedAt: Value(agora),
-            syncStatus: const Value('synced'),
-          ),
-        );
-  }
-
-  Future<void> _pushProfissional(Profissionai local, User user) async {
-    final payload = <String, dynamic>{
-      'id': user.id,
-      'nome_completo': local.nomeCompleto,
-      'email': local.email.isNotEmpty ? local.email : (user.email ?? ''),
-      'especialidade': local.especialidade,
-      'conselho_tipo': local.conselhoTipo,
-      'conselho_numero': local.conselhoNumero,
-      'cpf': local.cpf,
-      'endereco_completo': local.enderecoCompleto,
-      'updated_at': local.updatedAt.toUtc().toIso8601String(),
-      'deleted_at': local.deletedAt?.toUtc().toIso8601String(),
-    };
-
-    // Envia apenas se preenchido para evitar erro caso as colunas ainda não existam na nuvem
-    if (local.assinaturaUrl != null) {
-      payload['assinatura_url'] = local.assinaturaUrl;
-    }
-    if (local.logoUrl != null) {
-      payload['logo_url'] = local.logoUrl;
-    }
-
-    await supabase.from('profissionais').upsert(payload, onConflict: 'id');
-
-    await (db.update(db.profissionais)..where((t) => t.id.equals(local.id)))
-        .write(const ProfissionaisCompanion(syncStatus: Value('synced')));
   }
 
   // ---------------------------------------------------------------------------
@@ -235,7 +115,6 @@ class SyncEngine {
         localExists: local != null,
         localProfId: local?.profissionalId,
         profId: profId,
-        localSyncStatus: local?.syncStatus,
         localUpdatedAt: local?.updatedAt,
         remotoUpdatedAt: remotoUpdatedAt,
       )) {
@@ -328,7 +207,6 @@ class SyncEngine {
         localExists: local != null,
         localProfId: local?.profissionalId,
         profId: profId,
-        localSyncStatus: local?.syncStatus,
         localUpdatedAt: local?.updatedAt,
         remotoUpdatedAt: remotoUpdatedAt,
       )) {
@@ -414,7 +292,6 @@ class SyncEngine {
         localExists: local != null,
         localProfId: local?.profissionalId,
         profId: profId,
-        localSyncStatus: local?.syncStatus,
         localUpdatedAt: local?.updatedAt,
         remotoUpdatedAt: remotoUpdatedAt,
       )) {
@@ -502,7 +379,6 @@ class SyncEngine {
         localExists: local != null,
         localProfId: local?.profissionalId,
         profId: profId,
-        localSyncStatus: local?.syncStatus,
         localUpdatedAt: local?.updatedAt,
         remotoUpdatedAt: remotoUpdatedAt,
       )) {
@@ -593,7 +469,6 @@ class SyncEngine {
         localExists: local != null,
         localProfId: local?.profissionalId,
         profId: profId,
-        localSyncStatus: local?.syncStatus,
         localUpdatedAt: local?.updatedAt,
         remotoUpdatedAt: remotoUpdatedAt,
       )) {
@@ -632,7 +507,6 @@ class SyncEngine {
     required bool localExists,
     required String? localProfId,
     required String profId,
-    required String? localSyncStatus,
     required DateTime? localUpdatedAt,
     required DateTime? remotoUpdatedAt,
   }) {
@@ -640,10 +514,7 @@ class SyncEngine {
     if (localProfId != profId) return true;
     if (remotoUpdatedAt == null) return false;
 
-    final localUtc = localUpdatedAt.toUtc();
-    final remotoUtc = remotoUpdatedAt.toUtc();
-
-    return remotoUtc.isAfter(localUtc);
+    return remotoUpdatedAt.toUtc().isAfter(localUpdatedAt.toUtc());
   }
 
   String _formatDateOnly(DateTime d) {

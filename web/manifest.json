@@ -1,11 +1,11 @@
 {
-    "name": "homecare_app",
-    "short_name": "homecare_app",
+    "name": "HomeCare",
+    "short_name": "HomeCare",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0D9488",
     "theme_color": "#00796B",
-    "description": "A new Flutter project.",
+    "description": "Aplicativo offline-first para gestão de atendimentos domiciliares (HomeCare).",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
