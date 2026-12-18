@@ -7,13 +7,17 @@ import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
 import 'package:homecare_app/core/storage/assinatura_storage_service.dart';
 import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:homecare_app/core/utils/rede_utils.dart';
 
 class ResultadoUploadAssinatura {
   final bool enviadaNuvem;
+  final bool semInternet;
   final String? erroUpload;
 
   const ResultadoUploadAssinatura({
     required this.enviadaNuvem,
+    this.semInternet = false,
     this.erroUpload,
   });
 }
@@ -108,6 +112,7 @@ class ProntuarioController {
     final evolucaoId = _uuid.v4();
     String? storagePath;
     var enviada = false;
+    var semInternet = false;
     String? erroUpload;
 
     if (assinaturaPacienteBytes != null &&
@@ -118,11 +123,20 @@ class ProntuarioController {
       await storage!.salvarLocal(storagePath, assinaturaPacienteBytes);
 
       if (storage!.supabase.auth.currentUser != null) {
-        try {
-          await storage!.enviarRemoto(storagePath, assinaturaPacienteBytes);
-          enviada = true;
-        } catch (e) {
-          erroUpload = e.toString();
+        if (!await temConexaoRede()) {
+          semInternet = true;
+        } else {
+          try {
+            await storage!.enviarRemoto(storagePath, assinaturaPacienteBytes);
+            enviada = true;
+          } catch (e) {
+            if (isErroDeRede(e)) {
+              semInternet = true;
+            } else {
+              erroUpload = e.toString();
+              debugPrint('Erro ao enviar assinatura da evolução: $e');
+            }
+          }
         }
       }
     }
@@ -143,6 +157,7 @@ class ProntuarioController {
 
     return ResultadoUploadAssinatura(
       enviadaNuvem: enviada,
+      semInternet: semInternet,
       erroUpload: erroUpload,
     );
   }
@@ -191,22 +206,34 @@ class ProntuarioController {
         );
 
     var enviada = false;
+    var semInternet = false;
     String? erroUpload;
+
     if (service.supabase.auth.currentUser != null) {
-      try {
-        await service.enviarRemoto(novoPath, pngBytes);
-        enviada = true;
-        if (pathAntigo != null && pathAntigo != novoPath) {
-          await service.removerLocal(pathAntigo);
-          await service.removerRemotoSilencioso(pathAntigo);
+      if (!await temConexaoRede()) {
+        semInternet = true;
+      } else {
+        try {
+          await service.enviarRemoto(novoPath, pngBytes);
+          enviada = true;
+          if (pathAntigo != null && pathAntigo != novoPath) {
+            await service.removerLocal(pathAntigo);
+            await service.removerRemotoSilencioso(pathAntigo);
+          }
+        } catch (e) {
+          if (isErroDeRede(e)) {
+            semInternet = true;
+          } else {
+            erroUpload = e.toString();
+            debugPrint('Erro ao enviar assinatura do paciente: $e');
+          }
         }
-      } catch (e) {
-        erroUpload = e.toString();
       }
     }
 
     return ResultadoUploadAssinatura(
       enviadaNuvem: enviada,
+      semInternet: semInternet,
       erroUpload: erroUpload,
     );
   }

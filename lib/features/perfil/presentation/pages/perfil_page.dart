@@ -36,11 +36,48 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
     super.dispose();
   }
 
-  String _mensagemResultado(ResultadoSalvarPerfil r, String acaoOk) {
+  void _mostrarResultado(ResultadoSalvarPerfil r, String acaoOk) {
+    final messenger = ScaffoldMessenger.of(context);
+
     if (r.erroSync != null) {
-      return 'Salvo localmente, mas falhou ao sincronizar: ${r.erroSync}';
+      final detalhe = r.erroSync!;
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: const Text('Salvo localmente, mas falhou ao sincronizar.'),
+          action: SnackBarAction(
+            label: 'Detalhes',
+            onPressed: () {
+              if (!mounted) return;
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Detalhes da sincronização'),
+                  content: SingleChildScrollView(
+                    child: SelectableText(detalhe),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Fechar'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      return;
     }
-    return r.sincronizado ? acaoOk : 'Salvo localmente (pendente de envio).';
+
+    final msg = r.semInternet
+        ? 'Salvo offline. Será enviado quando você sincronizar com internet.'
+        : r.sincronizado
+        ? acaoOk
+        : 'Salvo localmente (pendente de envio).';
+
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _salvar() async {
@@ -59,16 +96,7 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
             enderecoCompleto: _enderecoCtrl.text,
           );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _mensagemResultado(
-                resultado,
-                'Perfil atualizado e sincronizado.',
-              ),
-            ),
-          ),
-        );
+        _mostrarResultado(resultado, 'Perfil atualizado e sincronizado.');
       }
     } catch (e) {
       if (mounted) {
@@ -94,15 +122,9 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
           .read(perfilControllerProvider)
           .salvarAssinaturaProfissional(bytes);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _mensagemResultado(
-                resultado,
-                'Assinatura salva e enviada para a nuvem.',
-              ),
-            ),
-          ),
+        _mostrarResultado(
+          resultado,
+          'Assinatura salva e enviada para a nuvem.',
         );
       }
     } catch (e) {
@@ -123,13 +145,7 @@ class _PerfilPageState extends ConsumerState<PerfilPage> {
           .read(perfilControllerProvider)
           .removerAssinaturaProfissional();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _mensagemResultado(resultado, 'Assinatura removida.'),
-            ),
-          ),
-        );
+        _mostrarResultado(resultado, 'Assinatura removida.');
       }
     } catch (e) {
       if (mounted) {

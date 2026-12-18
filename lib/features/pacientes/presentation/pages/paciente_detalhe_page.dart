@@ -298,6 +298,71 @@ class _AbaEvolucoes extends ConsumerWidget {
 
   const _AbaEvolucoes({required this.pacienteId, required this.evolucoesAsync});
 
+  void _mostrarAvisoUpload(
+    BuildContext context,
+    ResultadoUploadAssinatura res, {
+    required bool mostrarSucesso,
+  }) {
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (res.erroUpload != null) {
+      final detalhe = res.erroUpload!;
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: const Text(
+            'Salvo localmente; não foi possível enviar a assinatura agora.',
+          ),
+          action: SnackBarAction(
+            label: 'Detalhes',
+            onPressed: () {
+              if (!context.mounted) return;
+              showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Detalhes do envio'),
+                  content: SingleChildScrollView(
+                    child: SelectableText(detalhe),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Fechar'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (res.semInternet) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Salvo offline. A assinatura será enviada ao sincronizar.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (mostrarSucesso) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            res.enviadaNuvem
+                ? 'Assinatura salva e enviada para a nuvem.'
+                : 'Assinatura salva localmente.',
+          ),
+        ),
+      );
+    }
+  }
+
   void _abrirFormEvolucao(BuildContext context, WidgetRef ref) {
     final formKey = GlobalKey<FormState>();
     final descCtrl = TextEditingController();
@@ -428,13 +493,11 @@ class _AbaEvolucoes extends ConsumerWidget {
                                     assinaturaPacienteBytes: assinaturaBytes,
                                   );
                               if (ctx.mounted) Navigator.of(ctx).pop();
-                              if (context.mounted && res.erroUpload != null) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Evolução salva localmente; a assinatura será enviada ao sincronizar (${res.erroUpload}).',
-                                    ),
-                                  ),
+                              if (context.mounted) {
+                                _mostrarAvisoUpload(
+                                  context,
+                                  res,
+                                  mostrarSucesso: false,
                                 );
                               }
                             } catch (e) {
@@ -476,15 +539,8 @@ class _AbaEvolucoes extends ConsumerWidget {
       final res = await ref
           .read(prontuarioControllerProvider)
           .salvarAssinaturaPaciente(evolucaoId: evolucaoId, pngBytes: bytes);
-      if (context.mounted) {
-        final msg = res.erroUpload != null
-            ? 'Assinatura salva localmente; será enviada ao sincronizar.'
-            : res.enviadaNuvem
-            ? 'Assinatura salva e enviada para a nuvem.'
-            : 'Assinatura salva localmente.';
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(msg)));
-      }
+      if (!context.mounted) return;
+      _mostrarAvisoUpload(context, res, mostrarSucesso: true);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

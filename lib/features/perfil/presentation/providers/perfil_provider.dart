@@ -7,6 +7,8 @@ import 'package:homecare_app/core/database/app_database.dart';
 import 'package:homecare_app/core/database/database_provider.dart';
 import 'package:homecare_app/core/storage/assinatura_storage_service.dart';
 import 'package:homecare_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:homecare_app/core/utils/rede_utils.dart';
 
 class DadosProfissional {
   final String id;
@@ -45,9 +47,14 @@ class DadosProfissional {
 
 class ResultadoSalvarPerfil {
   final bool sincronizado;
+  final bool semInternet;
   final String? erroSync;
 
-  const ResultadoSalvarPerfil({required this.sincronizado, this.erroSync});
+  const ResultadoSalvarPerfil({
+    required this.sincronizado,
+    this.semInternet = false,
+    this.erroSync,
+  });
 }
 
 final perfilProfissionalProvider = StreamProvider<DadosProfissional?>((ref) {
@@ -151,6 +158,13 @@ class PerfilController {
       return const ResultadoSalvarPerfil(sincronizado: false);
     }
 
+    if (!await temConexaoRede()) {
+      return const ResultadoSalvarPerfil(
+        sincronizado: false,
+        semInternet: true,
+      );
+    }
+
     try {
       await supabase.from('profissionais').upsert({
         'id': profId,
@@ -169,6 +183,13 @@ class PerfilController {
 
       return const ResultadoSalvarPerfil(sincronizado: true);
     } catch (e) {
+      if (isErroDeRede(e)) {
+        return const ResultadoSalvarPerfil(
+          sincronizado: false,
+          semInternet: true,
+        );
+      }
+      debugPrint('Erro ao sincronizar perfil: $e');
       return ResultadoSalvarPerfil(sincronizado: false, erroSync: e.toString());
     }
   }
@@ -208,6 +229,13 @@ class PerfilController {
       return const ResultadoSalvarPerfil(sincronizado: false);
     }
 
+    if (!await temConexaoRede()) {
+      return const ResultadoSalvarPerfil(
+        sincronizado: false,
+        semInternet: true,
+      );
+    }
+
     try {
       await service.enviarRemoto(novoPath, pngBytes);
 
@@ -234,6 +262,13 @@ class PerfilController {
 
       return const ResultadoSalvarPerfil(sincronizado: true);
     } catch (e) {
+      if (isErroDeRede(e)) {
+        return const ResultadoSalvarPerfil(
+          sincronizado: false,
+          semInternet: true,
+        );
+      }
+      debugPrint('Erro ao sincronizar assinatura do perfil: $e');
       return ResultadoSalvarPerfil(sincronizado: false, erroSync: e.toString());
     }
   }
@@ -269,6 +304,13 @@ class PerfilController {
       return const ResultadoSalvarPerfil(sincronizado: false);
     }
 
+    if (!await temConexaoRede()) {
+      return const ResultadoSalvarPerfil(
+        sincronizado: false,
+        semInternet: true,
+      );
+    }
+
     try {
       await supabase.from('profissionais').upsert({
         'id': profId,
@@ -289,6 +331,13 @@ class PerfilController {
       await service.removerRemotoSilencioso(pathAntigo);
       return const ResultadoSalvarPerfil(sincronizado: true);
     } catch (e) {
+      if (isErroDeRede(e)) {
+        return const ResultadoSalvarPerfil(
+          sincronizado: false,
+          semInternet: true,
+        );
+      }
+      debugPrint('Erro ao remover assinatura do perfil: $e');
       return ResultadoSalvarPerfil(sincronizado: false, erroSync: e.toString());
     }
   }
