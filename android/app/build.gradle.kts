@@ -1,11 +1,27 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+
+fun requireKeystoreProp(name: String, trimValue: Boolean = false): String {
+    val raw = keystoreProperties.getProperty(name)
+    val value = if (trimValue) raw?.trim() else raw
+    return value?.takeIf { it.isNotEmpty() }
+        ?: error("Propriedade '$name' ausente ou vazia em android/key.properties")
+}
+
 android {
-    namespace = "br.com.homecare.homecare_app"
+    namespace = "br.com.jsambarreto.homecare_app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,25 +31,41 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "br.com.homecare.homecare_app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        applicationId = "br.com.jsambarreto.homecare_app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                val storeFilePath = requireKeystoreProp("storeFile", trimValue = true)
+                val resolvedStoreFile = file(storeFilePath)
+                require(resolvedStoreFile.exists()) {
+                    "Arquivo de keystore não encontrado em: ${resolvedStoreFile.absolutePath}"
+                }
+
+                keyAlias = requireKeystoreProp("keyAlias", trimValue = true)
+                keyPassword = requireKeystoreProp("keyPassword")
+                storePassword = requireKeystoreProp("storePassword")
+                storeFile = resolvedStoreFile
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "AVISO: android/key.properties não encontrado. " +
+                        "Build release assinado com a chave de debug (não aceito pelo Google Play)."
+                )
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
